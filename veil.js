@@ -1,7 +1,7 @@
 // Drifting fog over the header photo: the same veils as the 3D version, with
 // nothing else drawn, so the photo shows through where the fog is thin.
 const canvas = document.getElementById('sky');
-const gl = canvas.getContext('webgl', { premultipliedAlpha: false, alpha: true });
+const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true });
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 if (gl) {
@@ -25,7 +25,9 @@ void main(){
   float bank = (1. - smoothstep(.1, .48, sx + (v - .5)*.18)) * mix(.45, .7, smoothstep(.3, .7, uv.y));
   float a = max(max(veil, low), bank);
   a += (h21(gl_FragCoord.xy + fract(T)) - .5) / 255.;
-  gl_FragColor = vec4(FOG, clamp(a, 0., 1.));
+  a = clamp(a, 0., 1.);
+  // premultiplied output: iOS Safari composites the canvas as premultiplied either way
+  gl_FragColor = vec4(FOG * a, a);
 }`;
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
   const prog = gl.createProgram();
