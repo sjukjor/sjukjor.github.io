@@ -38,7 +38,7 @@ void main(){
 
   const resize = () => {
     const d = Math.min(devicePixelRatio || 1, 1.5);
-    canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d);
+    canvas.width = Math.round(canvas.clientWidth * d); canvas.height = Math.round(canvas.clientHeight * d);
     gl.viewport(0, 0, canvas.width, canvas.height);
   };
   const draw = (t) => { gl.uniform2f(uR, canvas.width, canvas.height); gl.uniform1f(uT, t); gl.drawArrays(gl.TRIANGLES, 0, 3); };

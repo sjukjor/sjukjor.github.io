@@ -1,17 +1,24 @@
-// Mountain header for sjur.me: eroded heightmap (tools/terrain.py) rendered with
-// three.js, Polyhaven rock/snow textures, baked soft shadows and AO, height fog
-// and drifting veils. The scene is static apart from the fog.
+// Renders the sjur.me mountain header to still images (the page itself only
+// loads the images plus veil.js). Eroded heightmap from tools/terrain.py,
+// Polyhaven rock/snow textures, baked soft shadows and AO, height fog.
+// Open tools/render.html?name=landscape&w=2560&h=1440 via tools/render_server.py.
 import * as THREE from 'three';
 
 const canvas = document.getElementById('sky');
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const small = Math.min(innerWidth, innerHeight) < 600;
+const Q = new URLSearchParams(location.search);
+const OUT = { name: Q.get('name') || 'landscape', w: +(Q.get('w') || 2560), h: +(Q.get('h') || 1440) };
+const ASSETS = new URL('../assets/', import.meta.url);
 
 const N = 1024;          // heightmap size
-const S = small ? 384 : 512; // mesh resolution
+const S = 512;           // mesh resolution, same as the live version the look was tuned on
 const W = 9000;          // terrain width in metres
 const H = 3400;          // relief in metres
-const VIEW = { px: -1500, py: 1200, pz: 2600, tx: 400, ty: 1800, tz: -2400, fov: 30 };
+const VIEWS = {
+  landscape: { px: -1500, py: 1200, pz: 2600, tx: 400, ty: 1800, tz: -2400, fov: 30 },
+  // portrait: tilted up so the ridge sits in the lower half, below the text
+  portrait: { px: -1500, py: 1200, pz: 2600, tx: 900, ty: 2600, tz: -2400, fov: 50 },
+};
+const VIEW = Object.assign({}, VIEWS[OUT.name] || VIEWS.landscape, JSON.parse(Q.get('view') || '{}'));
 const SUN = new THREE.Vector3(-0.62, 0.46, 0.42).normalize();
 
 const fbmGLSL = `
@@ -26,8 +33,8 @@ const vec3 FOG = vec3(.827, .827, .816);
 
 async function load() {
   const [buf, rock, rockN, snow] = await Promise.all([
-    fetch('assets/height.bin').then(r => { if (!r.ok) throw new Error('height'); return r.arrayBuffer(); }),
-    tex('assets/rock.jpg', true), tex('assets/rock_nor.jpg', false), tex('assets/snow.jpg', true),
+    fetch(new URL('height.bin', ASSETS)).then(r => { if (!r.ok) throw new Error('height'); return r.arrayBuffer(); }),
+    tex(new URL('rock.jpg', ASSETS).href, true), tex(new URL('rock_nor.jpg', ASSETS).href, false), tex(new URL('snow.jpg', ASSETS).href, true),
   ]);
   const h16 = new Uint16Array(buf);
   const hm = new Float32Array(N * N);
@@ -233,17 +240,16 @@ function quad(fs, uniforms, order, blend) {
 }
 
 async function main() {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.5 : 1.75));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // shaders write display values themselves
-  renderer.autoClear = true;
 
   const { hm, rock, rockN, snow } = await load();
   rock.anisotropy = rockN.anisotropy = snow.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 50, 40000);
-  const uT = { value: 0 }, uR = { value: new THREE.Vector2(1, 1) };
+  const camera = new THREE.PerspectiveCamera(VIEW.fov, OUT.w / OUT.h, 50, 40000);
+  const uT = { value: 40 }, uR = { value: new THREE.Vector2(OUT.w, OUT.h) };
 
   const terrain = new THREE.Mesh(terrainGeometry(hm), new THREE.ShaderMaterial({
     vertexShader: terrainVS, fragmentShader: terrainFS,
@@ -256,38 +262,17 @@ async function main() {
   terrain.renderOrder = 1;
   scene.add(quad(skyFS, { R: uR, T: uT }, 0, false));
   scene.add(terrain);
-  scene.add(quad(veilFS, { R: uR, T: uT }, 2, true));
+  // the drifting veils are drawn live on the page (veil.js), so they are left out here
 
-  const frame = () => {
-    const w = innerWidth, h = innerHeight, asp = w / h;
-    renderer.setSize(w, h, false);
-    uR.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
-    // keep the horizontal view roughly constant; portrait screens look further right
-    const hfov = 46 * Math.PI / 180;
-    camera.fov = Math.min(Math.max(2 * Math.atan(Math.tan(hfov / 2) / asp) * 180 / Math.PI, 26), 62);
-    camera.aspect = asp;
-    const v = VIEW;
-    camera.position.set(v.px, v.py, v.pz);
-    camera.lookAt(v.tx, v.ty, v.tz);
-    if (v.fov) camera.fov = v.fov;
-    camera.updateProjectionMatrix();
-  };
-  frame();
-  addEventListener('resize', () => { frame(); if (still) renderer.render(scene, camera); });
-
-  const t0 = performance.now() - 40000;
-  uT.value = 40;
+  renderer.setSize(OUT.w, OUT.h, false);
+  camera.position.set(VIEW.px, VIEW.py, VIEW.pz);
+  camera.lookAt(VIEW.tx, VIEW.ty, VIEW.tz);
+  camera.updateProjectionMatrix();
   renderer.render(scene, camera);
-  requestAnimationFrame(() => canvas.classList.add('ready'));
 
-  if (!still) {
-    let last = 0;
-    renderer.setAnimationLoop((now) => {
-      if (document.hidden || now - last < 33) return; // the fog moves slowly; 30 fps is plenty
-      last = now; uT.value = (now - t0) / 1000;
-      renderer.render(scene, camera);
-    });
-  }
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  const res = await fetch(`/save/${OUT.name}.png`, { method: 'PUT', body: blob });
+  document.title = res.ok ? `saved ${OUT.name}` : `save failed ${res.status}`;
 }
 
-main().catch(e => console.error('mountains:', e));
+main().catch(e => { document.title = 'error'; console.error('render:', e); });

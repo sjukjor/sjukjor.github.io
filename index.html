@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sjur Kjørven</title>
 <meta name="description" content="Sjur Kjørven has a bachelor’s degree in artificial intelligence and works as an agentic coder.">
 <meta name="theme-color" content="#d3d3d0">
@@ -23,10 +23,18 @@
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
   }
+  /* 100lvh: the header also fills the area behind Safari's bottom toolbar */
   .scene {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; left: 0; right: 0; height: 100lvh;
     background: linear-gradient(#c9cac8, #d6d6d3 45%, #b9bdbf 70%, #d3d3d0);
   }
+  .scene img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 70% 100%;
+    opacity: 0; transition: opacity 2.4s cubic-bezier(.2,.6,.2,1);
+  }
+  .scene img.ready { opacity: 1; }
+  @media (max-aspect-ratio: 2/3) { .scene img { object-position: 60% 100%; } }
   canvas {
     position: absolute; inset: 0; width: 100%; height: 100%;
     display: block; opacity: 0;
@@ -92,12 +100,18 @@
   .link:hover { background: var(--ink); color: #e9e9e6; border-color: var(--ink); }
   .link:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .rise { animation: none; opacity: 1; transform: none; }
-    canvas { transition: none; }
+    canvas, .scene img { transition: none; }
   }
 </style>
 </head>
 <body>
-<div class="scene" aria-hidden="true"><canvas id="sky"></canvas></div>
+<div class="scene" aria-hidden="true">
+  <picture>
+    <source media="(max-aspect-ratio: 2/3)" srcset="assets/header-portrait.webp">
+    <img src="assets/header-landscape.webp" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('ready')">
+  </picture>
+  <canvas id="sky"></canvas>
+</div>
 <main>
   <h1 class="rise">Sjur<br>Kjørven</h1>
   <p class="about rise">I have a bachelor&rsquo;s degree in artificial intelligence and work as an agentic coder, building software together with AI agents.</p>
@@ -107,7 +121,6 @@
     LinkedIn
   </a>
 </main>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
-<script type="module" src="mountains.js"></script>
+<script type="module" src="veil.js"></script>
 </body>
 </html>
