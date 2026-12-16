@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sjur Kjørven</title>
+<meta name="description" content="Sjur Kjørven studies artificial intelligence at the University of Bergen and builds small tools and experiments.">
+<meta name="theme-color" content="#d3d3d0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d3d3d0'/%3E%3Cpath d='M3 26 12 11l4 6 4-8 9 17z' fill='%234a5258'/%3E%3Cpath d='M12 11l2.6 3.9L12 14l-1.8 1.4zM20 9l2.4 4.8-2.4-1-2 1.6z' fill='%23eceeee'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --fog: #d3d3d0;
+    --ink: #24292d;
+    --ink-soft: #454c52;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--fog); }
+  body {
+    font-family: "Newsreader", Georgia, serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  .scene {
+    position: fixed; inset: 0;
+    background: linear-gradient(#c9cac8, #d6d6d3 45%, #b9bdbf 70%, #d3d3d0);
+  }
+  canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    display: block; opacity: 0;
+    transition: opacity 2.4s cubic-bezier(.2,.6,.2,1);
+  }
+  canvas.ready { opacity: 1; }
+  main {
+    position: relative;
+    min-height: 100svh;
+    padding: clamp(2rem, 8vh, 6rem) clamp(1.5rem, 7vw, 7rem);
+  }
+  h1 {
+    font-weight: 300;
+    font-variation-settings: "opsz" 72;
+    font-size: clamp(3.4rem, 10.5vw, 9.5rem);
+    line-height: .92;
+    letter-spacing: -.025em;
+    margin-top: clamp(1rem, 10vh, 7rem);
+  }
+  .about {
+    margin-top: clamp(1.2rem, 3.5vh, 2.2rem);
+    max-width: 27ch;
+    font-size: clamp(1.15rem, 1.9vw, 1.5rem);
+    line-height: 1.45;
+    color: var(--ink-soft);
+  }
+  .soon {
+    margin-top: 1.1rem;
+    font-style: italic;
+    font-size: clamp(1rem, 1.4vw, 1.15rem);
+    color: var(--ink-soft);
+  }
+  .rise { opacity: 0; transform: translateY(.6rem); animation: rise 1.6s cubic-bezier(.2,.6,.2,1) forwards; }
+  .about.rise { animation-delay: .35s; }
+  .soon.rise { animation-delay: .7s; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .rise { animation: none; opacity: 1; transform: none; }
+    canvas { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="scene" aria-hidden="true"><canvas id="sky"></canvas></div>
+<main>
+  <h1 class="rise">Sjur<br>Kjørven</h1>
+  <p class="about rise">I study artificial intelligence at the University of Bergen and build small tools and experiments on the side.</p>
+  <p class="soon rise">More here soon.</p>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('sky');
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+  if (!gl) return;
+
+  const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
+  const fs = `
+precision highp float;
+uniform vec2 R;
+uniform float T;
+
+float h11(float n){ return fract(sin(n) * 43758.5453); }
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n1(float x){ float i = floor(x), f = fract(x); float u = f*f*(3.-2.*f); return mix(h11(i), h11(i+1.), u); }
+float n2(vec2 p){
+  vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
+  return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y);
+}
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a*n2(p); p = p*2.02 + vec2(1.7, 9.2); a *= .5; } return s; }
+
+// Ridgeline: ridged 1D fbm, sharp peaks
+float ridge(float x){
+  float s = 0., a = .55, w = 1.;
+  for (int i = 0; i < 7; i++){
+    float n = 1. - abs(n1(x)*2. - 1.);
+    n *= n; s += n*a*w; w = clamp(n*1.3, 0., 1.);
+    x = x*2.07 + 3.1; a *= .48;
+  }
+  return s;
+}
+
+// Crag field: blocky ridged 2D noise, read as rock relief
+float crag(vec2 p){
+  float s = 0., a = .5;
+  for (int i = 0; i < 5; i++){
+    float n = 1. - abs(n2(p)*2. - 1.);
+    s += n*n*a; p = mat2(1.6, 1.2, -1.2, 1.6)*p + 2.3; a *= .5;
+  }
+  return s;
+}
+
+float layerH(float t, float x, float asp){
+  float freq = mix(1.3, 2.4, t);
+  float base = mix(.40, .02, t);
+  float amp  = mix(.34, .62, t);
+  // peaks build toward the right, leaving the upper left open
+  float env = smoothstep(.1, 1., x/asp);
+  env = mix(.45, 1.15, env);
+  return base + amp * env * ridge(x*freq + t*19.7 + 4.);
+}
+
+vec3 sky(vec2 uv, float asp){
+  vec3 top = vec3(.79, .79, .78);
+  vec3 low = vec3(.85, .85, .83);
+  vec3 c = mix(low, top, smoothstep(.3, 1., uv.y));
+  float cl = fbm(vec2(uv.x*1.6 - T*.006, uv.y*3.2 + T*.002));
+  c = mix(c, vec3(.88, .88, .865), smoothstep(.45, .8, cl)*.6);
+  return c;
+}
+
+void main(){
+  vec2 uv = gl_FragCoord.xy / R.y;
+  float asp = R.x / R.y;
+  vec3 fogC = vec3(.83, .83, .815);
+  vec3 col = sky(uv, asp);
+  float hitT = -1.;
+
+  // 4 layers, nearest first
+  for (int k = 0; k < 4; k++){
+    float t = 1. - float(k)/3.;
+    float h = layerH(t, uv.x, asp);
+    if (uv.y < h){
+      hitT = t;
+      float e = 1.5 / R.y;
+      float sc = mix(3., 6.5, t);
+      vec2 q = vec2(uv.x*sc, uv.y*sc*.7) + t*31.;
+      q += .35*vec2(fbm(q*.5), fbm(q*.5 + 7.));
+      float g  = crag(q);
+      float fine = crag(q*4.3 + 11.);
+      float ex = e*sc*5.;
+      float gx = crag(q + vec2(ex, 0.)) - g;
+      float gy = crag(q + vec2(0., ex)) - g;
+      // big faces: a coarse field turns whole walls toward or away from the light
+      vec2 Q = q*.35;
+      float B  = fbm(Q);
+      float bx = fbm(Q + vec2(ex*.35*4., 0.)) - B;
+      vec3 n = normalize(vec3(-gx*14. - bx*60., -gy*14., 1.));
+
+      // ridge slope near the crest shapes the big faces
+      float s = (layerH(t, uv.x + .004, asp) - layerH(t, uv.x - .004, asp)) / .008;
+      float d = h - uv.y;
+      float crest = exp(-d*9.);
+      n = normalize(n + vec3(-s*.5*crest, 0., 0.));
+
+      vec3 L = normalize(vec3(-.6, .55, .6));
+      float lit = clamp(dot(n, L), 0., 1.);
+      vec3 rockDark = mix(vec3(.30, .32, .35), vec3(.19, .21, .24), t);
+      vec3 rockLit  = vec3(.56, .58, .59);
+      vec3 rock = mix(rockDark, rockLit, lit) * (.78 + .25*g + .2*fine);
+
+      // frost: snow settles on upward-facing ledges, more higher up
+      float up = n.y;
+      float grain = n2(q*7.);
+      float frost = smoothstep(.12, .45, up + .4*(grain - .5) + .45*(fine - .45) + .2*crest - .5*d);
+      // powder dusting even on steep rock
+      frost = max(frost, smoothstep(.62, .8, fine) * .55 * lit);
+      frost *= .8;
+      vec3 snow = mix(vec3(.70, .73, .76), vec3(.93, .935, .94), lit);
+      vec3 c = mix(rock, snow, frost);
+
+      // aerial perspective: far layers sink into the fog
+      c = mix(c, fogC, mix(.72, .18, t));
+      // mist rising from the valley, strongest low in every layer
+      float base = mix(.40, .02, t);
+      float m = 1. - smoothstep(base - .02, base + mix(.18, .34, t), uv.y);
+      float wisp = fbm(vec2(uv.x*2.2 + T*.012*(1.+t), uv.y*5. - T*.004));
+      m = clamp(m*(.55 + .9*wisp), 0., 1.);
+      c = mix(c, fogC, m*.92);
+      col = c;
+      break;
+    }
+  }
+
+  // drifting veils over everything, heavier at the bottom
+  float v = fbm(vec2(uv.x*1.3 + T*.01, uv.y*2.4 - T*.003) + fbm(uv*2. + T*.005));
+  float veil = smoothstep(.42, .82, v) * mix(.75, .25, smoothstep(0., .8, uv.y));
+  col = mix(col, fogC, veil);
+  col = mix(col, fogC, (1. - smoothstep(0., .28, uv.y))*.7);
+
+  col += (h21(gl_FragCoord.xy + fract(T)) - .5) / 255.;
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(s)); return null; }
+    return s;
+  };
+  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
+  if (!v || !f) return;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, v); gl.attachShader(prog, f); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const uR = gl.getUniformLocation(prog, 'R'), uT = gl.getUniformLocation(prog, 'T');
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(innerWidth * dpr);
+    canvas.height = Math.round(innerHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  };
+  const draw = (t) => {
+    gl.uniform2f(uR, canvas.width, canvas.height);
+    gl.uniform1f(uT, t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const t0 = performance.now() - 40000;
+  resize();
+  draw(40);
+  requestAnimationFrame(() => canvas.classList.add('ready'));
+  addEventListener('resize', () => { resize(); if (still) draw(40); });
+
+  if (!still) {
+    let last = 0;
+    const loop = (now) => {
+      // the fog moves slowly; 30 fps is plenty
+      if (!document.hidden && now - last > 33) { draw((now - t0) / 1000); last = now; }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
