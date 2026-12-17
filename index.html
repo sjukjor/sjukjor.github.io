@@ -44,6 +44,17 @@
     transition: opacity 2.4s cubic-bezier(.2,.6,.2,1);
   }
   canvas.ready { opacity: 1; }
+  /* fog bank behind the text, so it reads clearly over the mountain.
+     --tb / --tr = bottom / right edge of the text block, set by the script below */
+  .scene::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgba(211,211,208,.62) 0, rgba(211,211,208,.62) calc(var(--tr, 40rem) - 8rem), rgba(211,211,208,0) calc(var(--tr, 40rem) + 8rem));
+  }
+  @media (max-aspect-ratio: 2/3) {
+    .scene::after {
+      background: linear-gradient(rgba(211,211,208,.9) 0, rgba(211,211,208,.9) calc(var(--tb, 60vh) - 1rem), rgba(211,211,208,0) calc(var(--tb, 60vh) + 9rem));
+    }
+  }
   main {
     position: relative;
     min-height: 100svh;
@@ -107,7 +118,7 @@
 </div>
 <main>
   <h1 class="rise">Sjur<br>Kjørven</h1>
-  <p class="about rise">I&rsquo;m an AI engineer with a bachelor&rsquo;s degree in artificial intelligence. I build agentic systems and AI&#8209;powered tools, from speech pipelines to self-improving agents, and I measure whether they actually&nbsp;work.</p>
+  <p class="about rise">I&rsquo;m an AI engineer with a bachelor&rsquo;s degree in artificial intelligence.<br>I build agentic systems and AI&#8209;powered tools, from speech pipelines to self-improving agents, and I measure whether they actually&nbsp;work.</p>
   <p class="soon rise">More here soon.</p>
   <div class="links rise">
   <a class="link" href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener">
@@ -120,6 +131,15 @@
   </a>
   </div>
 </main>
+<script>
+  const fit = () => {
+    const r = document.querySelector('main').lastElementChild.getBoundingClientRect();
+    const a = document.querySelector('.about').getBoundingClientRect();
+    document.documentElement.style.setProperty('--tb', r.bottom + 'px');
+    document.documentElement.style.setProperty('--tr', a.right + 'px');
+  };
+  fit(); addEventListener('resize', fit); document.fonts.ready.then(fit);
+</script>
 <script type="module" src="veil.js?v=2"></script>
 </body>
 </html>
