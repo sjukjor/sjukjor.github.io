@@ -18,6 +18,9 @@
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--fog); }
+  /* static page: no scrolling, so the header never moves on mobile */
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  @media (max-height: 520px) { html, body { overflow: auto; } }
   body {
     font-family: "Newsreader", Georgia, serif;
     color: var(--ink);
