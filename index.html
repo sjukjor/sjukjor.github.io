@@ -73,7 +73,7 @@
   .link {
     display: inline-flex; align-items: center; gap: .55rem;
     margin-top: clamp(1.6rem, 4vh, 2.4rem);
-    min-height: 44px; padding: .55rem 1.25rem .6rem 1.05rem;
+    min-height: 44px; padding: 0 1.15rem;
     border: 1px solid rgba(36, 41, 45, .55); border-radius: 999px;
     color: var(--ink); text-decoration: none;
     font-size: 1.05rem; letter-spacing: .01em;
@@ -89,21 +89,9 @@
   .links.rise { animation-delay: .95s; }
   .links { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: clamp(1.6rem, 4vh, 2.4rem); }
   .links .link { margin-top: 0; }
+  .link span { text-box: trim-both cap alphabetic; }
   @keyframes rise { to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) {
-    .link {
-    display: inline-flex; align-items: center; gap: .55rem;
-    margin-top: clamp(1.6rem, 4vh, 2.4rem);
-    min-height: 44px; padding: .55rem 1.25rem .6rem 1.05rem;
-    border: 1px solid rgba(36, 41, 45, .55); border-radius: 999px;
-    color: var(--ink); text-decoration: none;
-    font-size: 1.05rem; letter-spacing: .01em;
-    background: rgba(214, 214, 211, .35);
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    transition: background-color .25s ease, color .25s ease, border-color .25s ease;
-  }
-  .link:hover { background: var(--ink); color: #e9e9e6; border-color: var(--ink); }
-  .link:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .rise { animation: none; opacity: 1; transform: none; }
     canvas, .scene img { transition: none; }
   }
@@ -124,11 +112,11 @@
   <div class="links rise">
   <a class="link" href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4V21H3V9.75Zm6.5 0h3.8v1.55h.06c.53-.96 1.83-1.97 3.77-1.97 4.03 0 4.77 2.53 4.77 5.82V21h-4v-5.1c0-1.22-.02-2.78-1.74-2.78-1.74 0-2 1.33-2 2.7V21h-4V9.75Z"/></svg>
-    LinkedIn
+    <span>LinkedIn</span>
   </a>
   <a class="link" href="mailto:hello@sjur.me">
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
-    hello@sjur.me
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M4.5 5h15A2.5 2.5 0 0 1 22 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5v-9A2.5 2.5 0 0 1 4.5 5Zm.4 2.2 7.1 5.4 7.1-5.4H4.9Z"/></svg>
+    <span>hello@sjur.me</span>
   </a>
   </div>
 </main>
