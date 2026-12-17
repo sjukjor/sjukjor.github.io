@@ -18,8 +18,12 @@ float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a*n2(
 const vec3 FOG = vec3(.827, .827, .816);
 void main(){
   vec2 uv = gl_FragCoord.xy / R.y;
-  float v = fbm(vec2(uv.x*1.3 + T*.01, uv.y*2.4 - T*.003) + fbm(uv*2. + T*.005));
+  float sp = 4.;   // a breeze: faster drift
+  float v = fbm(vec2(uv.x*1.3 + T*.01*sp, uv.y*2.4 - T*.003*sp) + fbm(uv*2. + T*.005*sp));
   float veil = smoothstep(.45, .85, v) * mix(.55, .15, smoothstep(0., .8, uv.y));
+  // denser patches carried along by the breeze, so the movement shows
+  float br = fbm(vec2(uv.x*1.1 - T*.09, uv.y*2.6 + T*.01) + .7*fbm(uv*1.7 + T*.03));
+  veil = max(veil, smoothstep(.48, .78, br) * .62);
   float low = (1. - smoothstep(0., .24, gl_FragCoord.y / R.y)) * .65;
   float sx = gl_FragCoord.x / R.x;
   float bank = (1. - smoothstep(.1, .48, sx + (v - .5)*.18)) * mix(.45, .7, smoothstep(.3, .7, uv.y));

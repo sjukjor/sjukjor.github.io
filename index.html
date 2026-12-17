@@ -52,7 +52,8 @@
   }
   @media (max-aspect-ratio: 2/3) {
     .scene::after {
-      background: linear-gradient(rgba(211,211,208,.9) 0, rgba(211,211,208,.9) calc(var(--tb, 60vh) - 1rem), rgba(211,211,208,0) calc(var(--tb, 60vh) + 9rem));
+      /* diagonal fog edge along the ridge, which climbs from lower left to upper right */
+      background: linear-gradient(126deg, rgba(211,211,208,.9) 0, rgba(211,211,208,.9) 46%, rgba(211,211,208,.6) 55%, rgba(211,211,208,0) 66%);
     }
   }
   main {
@@ -111,7 +112,9 @@
 <body>
 <div class="scene" aria-hidden="true">
   <picture>
-    <source media="(max-aspect-ratio: 2/3)" srcset="assets/header-portrait.webp?v=4">
+    <source media="(max-aspect-ratio: 2/3)" type="image/avif" srcset="assets/header-portrait.avif?v=5">
+    <source media="(max-aspect-ratio: 2/3)" srcset="assets/header-portrait.webp?v=5">
+    <source type="image/avif" srcset="assets/header-landscape.avif?v=5">
     <img src="assets/header-landscape.webp?v=4" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('ready')">
   </picture>
   <canvas id="sky"></canvas>
@@ -140,6 +143,6 @@
   };
   fit(); addEventListener('resize', fit); document.fonts.ready.then(fit);
 </script>
-<script type="module" src="veil.js?v=2"></script>
+<script type="module" src="veil.js?v=5"></script>
 </body>
 </html>
