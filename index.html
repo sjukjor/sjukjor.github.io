@@ -86,7 +86,9 @@
   .rise { opacity: 0; transform: translateY(.6rem); animation: rise 1.6s cubic-bezier(.2,.6,.2,1) forwards; }
   .about.rise { animation-delay: .35s; }
   .soon.rise { animation-delay: .7s; }
-  .link.rise { animation-delay: .95s; }
+  .links.rise { animation-delay: .95s; }
+  .links { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: clamp(1.6rem, 4vh, 2.4rem); }
+  .links .link { margin-top: 0; }
   @keyframes rise { to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) {
     .link {
@@ -119,10 +121,16 @@
   <h1 class="rise">Sjur<br>Kjørven</h1>
   <p class="about rise">I have a bachelor&rsquo;s degree in artificial intelligence and work as an agentic coder, building software together with AI agents.</p>
   <p class="soon rise">More here soon.</p>
-  <a class="link rise" href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener">
+  <div class="links rise">
+  <a class="link" href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4V21H3V9.75Zm6.5 0h3.8v1.55h.06c.53-.96 1.83-1.97 3.77-1.97 4.03 0 4.77 2.53 4.77 5.82V21h-4v-5.1c0-1.22-.02-2.78-1.74-2.78-1.74 0-2 1.33-2 2.7V21h-4V9.75Z"/></svg>
     LinkedIn
   </a>
+  <a class="link" href="mailto:hello@sjur.me">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
+    hello@sjur.me
+  </a>
+  </div>
 </main>
 <script type="module" src="veil.js?v=2"></script>
 </body>
