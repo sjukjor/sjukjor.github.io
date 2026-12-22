@@ -320,17 +320,36 @@ void main() {
 const FS_MIX = HEAD + `in vec2 v; out vec4 o; ${LENS} uniform sampler2D uC, uAO; uniform vec2 uHalf;
 void main() { vec4 c = texture(uC, v); float z = far(v), s = 0., w = 1e-4; for (int i = 0; i < 16; i++) { vec2 p = v + (vec2(i & 3, i >> 2) - 1.5) * uHalf; float k = max(1e-3, 1. - abs(far(p) - z) / (.02 * z + .03)); s += texture(uAO, p).r * k; w += k; } float a = pow(s / w, .75); c.r *= mix(a, 1., smoothstep(.6, .95, c.r)); o = c; }`;
 
-const FS_POST = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uC, uG; uniform vec2 uPx; uniform float uT, uBlur, uFade; uniform vec3 uAcc;
+// depth of field from real distances. Half size: tone, and how far out of focus (above .5 is behind the subject, below is in front)
+const SOFT = `uniform vec2 uFoc; float soft(float z) { float x = 1. - uFoc.x / z; return sign(x) * clamp((abs(x) - (x < 0. ? .4 : .09)) * 1.7, 0., 1.) * uFoc.y; }`;
+const FS_HALF = HEAD + `in vec2 v; out vec4 o; ${LENS} ${SOFT} uniform sampler2D uC; uniform vec2 uPx;
+void main() { float s = 0., w = 0., c = 1.; for (int i = 0; i < 4; i++) { vec2 p = v + (vec2(i & 1, i >> 1) - .5) * uPx; float k = soft(far(p)); if (i == 0 || k < c) c = k; } for (int i = 0; i < 4; i++) { vec2 p = v + (vec2(i & 1, i >> 1) - .5) * uPx; float g = 1.02 - min(1., abs(soft(far(p)) - c) * 3.); s += textureLod(uC, p, 0.).r * g; w += g; } o = vec4(s / w, c * .5 + .5, 0., 1.); }`;
+// what is behind the subject never picks up light from the subject, so no outline is drawn twice. What is in front spreads over it
+const FS_BOKEH = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uC; uniform vec2 uPx; uniform float uR;
+void main() {
+  vec2 m = texture(uC, v).rg; float c = m.g * 2. - 1., lim = c > .06 ? c : 1., f = 0., fw = 0., n = 0., nw = 0., cov = 0.;
+  for (int i = 0; i < 44; i++) {
+    float d = sqrt((float(i) + .5) / 44.), a = float(i) * 2.39996; vec2 q = texture(uC, v + vec2(cos(a), sin(a)) * d * uR * uPx).rg; float k = q.g * 2. - 1., g = .5 + q.r * q.r * q.r * 3.;
+    float b = smoothstep(.02, .08, k) * smoothstep(d - .12, d + .04, min(k, lim)) * g; f += q.r * b; fw += b;
+    float e = smoothstep(.04, .1, -k) * smoothstep(d - .12, d + .04, -k); n += q.r * e * g; nw += e * g; cov += e / max(.06, k * k);
+  }
+  o = vec4(fw > .01 ? f / fw : m.r, nw > .01 ? n / nw : m.r, clamp(cov / 44. * 1.1, 0., 1.), 1.);
+}`;
+
+const FS_POST = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uC, uG; uniform vec2 uPx; uniform float uT, uBlur, uFade, uDeep; uniform vec3 uAcc; ${LENS} ${SOFT} uniform sampler2D uB;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
-  vec4 c = texture(uC, v); float t = c.r;
-  if (uBlur > .01) {                                         // telephoto: only the subject is sharp
+  vec4 c = texture(uC, v); float t = c.r, crisp = 1. - uBlur * (1. - c.a);
+  if (uDeep > 0.) {
+    vec3 b = vec3(0.); for (int i = 0; i < 4; i++) b += texture(uB, v + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx).rgb * .25;
+    float k = soft(far(v)), back = smoothstep(.02, .16, k), front = max(b.z, smoothstep(.04, .2, -k)); t = mix(mix(t, b.x, back), b.y, front); crisp = 1. - max(back, front);
+  } else if (uBlur > .01) {                                         // telephoto: only the subject is sharp
     float R = 13. * uBlur * smoothstep(0., .5, 1. - c.a), s = t, w = 1., tw = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));      // turned a little per pixel, so no rings show
     for (int i = 0; i < 22; i++) { float k = sqrt((float(i) + tw) / 22.), a = float(i) * 2.39996 + tw * 2.4; vec4 q = texture(uC, v + vec2(cos(a), sin(a)) * k * R * uPx); float u = smoothstep(k - .25, k + .05, max(0., .9 - q.a) * 1.6); s += q.r * u * (.6 + q.r); w += u * (.6 + q.r); }
     t = s / w;
   }
   float n = texture(uC, v + vec2(uPx.x, 0.)).r + texture(uC, v - vec2(uPx.x, 0.)).r + texture(uC, v + vec2(0., uPx.y)).r + texture(uC, v - vec2(0., uPx.y)).r;
-  t += (c.r - n * .25) * .35 * (1. - uBlur * (1. - c.a));
+  t += (c.r - n * .25) * .35 * crisp;
   vec2 gl = texture(uG, v).rg; t = clamp(t + gl.r * .55 * (1. - t * .6), 0., 1.); t = mix(t, t * t * (3. - 2. * t), .62);
   // blue hour: cool where only the sky reaches, faintly warm in the light
   vec3 col = t < .5 ? mix(vec3(.016, .020, .026), vec3(.445, .468, .492), t * 2.) : mix(vec3(.445, .468, .492), vec3(1., .972, .93), t * 2. - 1.);
@@ -368,7 +387,7 @@ export function camera(canvas, accent) {
   };
   const P = { mesh: program(VS_MESH, fragment(false)), body: program(VS_BODY, fragment(false)), fig: program(VS_FIG, fragment(true)), meshD: program(VS_MESH, FS_NONE), bodyD: program(VS_BODY, FS_NONE), top: program(VS_FULL, FS_TOP), post: program(VS_FULL, FS_POST), glow: program(VS_FULL, FS_GLOW), sky: program(VS_FULL, FS_SKY) };
   // what only the close-ups need is built after the first picture, and used once the graphics driver is done with it
-  const later = () => { late = { n: jobs.length }; Object.assign(P, { skin: program(VS_SKIN, fragment(false, true)), skinD: program(VS_SKIN, FS_NONE), hairD: program(VS_SKIN, FS_CUT), ao: program(VS_FULL, FS_AO), mix: program(VS_FULL, FS_MIX), meshR: program(VS_MESH, fragment(false, false, true)), skinR: program(VS_SKIN, fragment(false, true, true)) }); };
+  const later = () => { late = { n: jobs.length }; Object.assign(P, { skin: program(VS_SKIN, fragment(false, true)), skinD: program(VS_SKIN, FS_NONE), hairD: program(VS_SKIN, FS_CUT), ao: program(VS_FULL, FS_AO), mix: program(VS_FULL, FS_MIX), half: program(VS_FULL, FS_HALF), bokeh: program(VS_FULL, FS_BOKEH), meshR: program(VS_MESH, fragment(false, false, true)), skinR: program(VS_SKIN, fragment(false, true, true)) }); };
   const par = gl.getExtension('KHR_parallel_shader_compile'); let late = null;
   const built = () => { if (!late || late.bad) return false; if (late.ok) return true; if (par && Object.values(P).some((q) => !gl.getProgramParameter(q.p, par.COMPLETION_STATUS_KHR))) return false; try { for (const j of jobs.slice(late.n)) j(); return late.ok = true; } catch (e) { console.warn('Simpler close-ups:', e); late.bad = true; return false; } };
   let cur; const use = (q) => { cur = q; gl.useProgram(q.p); };
@@ -462,6 +481,11 @@ export function camera(canvas, accent) {
     use(P.ao); lens(v); f('uPx', 1 / W, 1 / Hh); f('uR', .42); onto(a); gl.drawArrays(gl.TRIANGLES, 0, 3);
     use(P.mix); lens(v); unit('uC', 5); unit('uAO', 14); f('uHalf', 1 / w, 1 / h); onto(m); gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  const deep = (v) => {
+    const w = Math.ceil(W / 2), h = Math.ceil(Hh / 2), a = target('half', 16, w, h), b = target('bokeh', 17, w, h);
+    use(P.half); lens(v); unit('uC', 15); f('uFoc', v.dist, v.blur); f('uPx', 1 / W, 1 / Hh); onto(a); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    use(P.bokeh); unit('uC', 16); f('uPx', 1 / w, 1 / h); f('uR', Hh * .0075); onto(b); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
   // the street upside down, small, with height above the ground in the fourth channel
   const DIV = phone ? 4 : 3, clamp01 = (x) => Math.min(1, Math.max(0, x)); let wetT = null;
   const reflect = (VP, eye, light, sky) => {
@@ -546,7 +570,7 @@ export function camera(canvas, accent) {
       sky(1);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.b); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rs); gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | (close ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
       gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
-      if (close) occlude(v); glowPass(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); use(P.post); unit('uC', close ? 15 : 5); unit('uG', 8); f('uPx', 1 / W, 1 / Hh); f('uT', v.time); f('uBlur', v.blur * Hh / 1000); f('uFade', v.fade); f('uAcc', ...accent);
+      const soft = close && v.blur > .02; if (close) occlude(v); if (soft) deep(v); glowPass(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); use(P.post); unit('uC', close ? 15 : 5); unit('uG', 8); unit('uB', 17); lens(v); f('uFoc', v.dist, v.blur); f('uDeep', soft ? 1 : 0); f('uPx', 1 / W, 1 / Hh); f('uT', v.time); f('uBlur', v.blur * Hh / 1000); f('uFade', v.fade); f('uAcc', ...accent);
       gl.bindVertexArray(full); gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     info: () => ({ tris: Math.round((world.n + Object.values(parts).reduce((s, p) => s + p.n * p.count, 0) + cap.length / 3 * (walkers.count + crowd.count)) / 3), W, Hh }),

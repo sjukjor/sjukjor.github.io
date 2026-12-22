@@ -46,7 +46,7 @@ function start() {
     if (!drag) { user.yaw += user.vy * dt; user.pitch += user.vp * dt; const k = Math.exp(-dt * 4); user.vy *= k; user.vp *= k; }
     user.yaw = clamp(user.yaw, -fine[0], fine[0]);
     const pitch = clamp(p.pitch + user.pitch, at === 'home' ? .34 : .05, at === 'home' ? 1.05 : 1.2); user.pitch = pitch - p.pitch;
-    const drift = calm ? 0 : Math.sin(view.time * .07) * (at === 'home' ? .05 : .09), to = { target: p.target, dist: p.dist * user.zoom, yaw: p.yaw + user.yaw + drift, pitch, shift: s, blur: p.close ? (at === 'livedeck' ? .55 : 1) : 0 };
+    const drift = calm ? 0 : Math.sin(view.time * .07) * (at === 'home' ? .05 : .09), to = { target: p.target, dist: p.dist * user.zoom, yaw: p.yaw + user.yaw + drift, pitch, shift: s, blur: p.close ? (at === 'livedeck' ? .35 : 1) : 0 };
     if (t < 1) {
       t = Math.min(1, t + dt / long); const near = to.dist < from.dist, e = ease(t), a = near ? ease(Math.min(1, t * 1.25)) : ease(Math.max(0, (t - .2) / .8));
       for (let i = 0; i < 3; i++) view.target[i] = mix(from.target[i], to.target[i], a);
