@@ -5,145 +5,180 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sjur Kjørven</title>
 <meta name="description" content="Sjur Kjørven is an AI engineer with a bachelor’s degree in artificial intelligence, building agentic systems and AI-powered tools.">
-<meta name="theme-color" content="#d3d3d0">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d3d3d0'/%3E%3Cpath d='M3 26 12 11l4 6 4-8 9 17z' fill='%234a5258'/%3E%3Cpath d='M12 11l2.6 3.9L12 14l-1.8 1.4zM20 9l2.4 4.8-2.4-1-2 1.6z' fill='%23eceeee'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,400&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#0c0e10">
+<meta property="og:title" content="Sjur Kjørven">
+<meta property="og:description" content="AI engineer. Agentic systems and AI-powered tools.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sjur.me/">
+<meta property="og:image" content="https://sjur.me/assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c0e10'/%3E%3Cpath d='M7 12V7h5M20 7h5v5M25 20v5h-5M12 25H7v-5' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23ffc21a'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="app/main.js">
+<link rel="modulepreload" href="app/world.js">
+<link rel="modulepreload" href="app/life.js">
+<link rel="modulepreload" href="app/camera.js">
+<script>document.documentElement.classList.add('live')</script>
 <style>
-  :root {
-    --fog: #d3d3d0;
-    --ink: #24292d;
-    --ink-soft: #454c52;
+  @font-face { font-family: Geist; src: url(assets/geist.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
+  @font-face { font-family: Geist; src: url(assets/geist-lt.woff2) format("woff2"); font-weight: 400 600; font-display: swap; unicode-range: U+0100-017F; }
+  :root { --dark: #0c0e10; --light: #f5f6f7; --soft: #b4b9be; --mark: #ffc21a; --edge: clamp(1.25rem, 3vw, 2.75rem); --side: clamp(23rem, 33vw, 30rem); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--dark); color: var(--light); }
+  body { font: 400 1rem/1.5 Geist, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .live body { overflow: hidden; overscroll-behavior: none; }
+  h1, h2 { font-weight: 500; letter-spacing: -.035em; line-height: 1; text-wrap: balance; }
+  a, button { color: inherit; font: inherit; }
+  button { background: none; border: 0; cursor: pointer; text-align: left; }
+  :focus-visible { outline: 2px solid var(--mark); outline-offset: 3px; } h2:focus { outline: none; }
+  p { text-wrap: pretty; }
+
+  #scene, #marks { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #scene { touch-action: none; cursor: grab; background: url(assets/harbour.webp) center / cover; }
+  .live #scene { background: none; }
+  #scene.hold { cursor: grabbing; } #scene.hit { cursor: pointer; }
+  #marks, #tags { pointer-events: none; }
+
+  /* labels that hang on things in the picture */
+  #tags > * { position: fixed; top: 0; left: 0; will-change: transform; opacity: 0; transition: opacity .3s; }
+  #tags > .on { opacity: 1; }
+  .tag { pointer-events: none; min-height: 34px; padding: 0 .8rem; background: var(--light); color: var(--dark); font-weight: 500; font-size: .95rem; white-space: nowrap; transition: opacity .3s, background-color .15s; }
+  .tag.on { pointer-events: auto; }
+  .tag:hover, .tag.hot { background: var(--mark); }
+  .tag::after { content: ""; position: absolute; inset: -6px; }
+  .speech { max-width: min(23rem, 46vw); padding: .55rem .8rem .6rem; background: var(--light); color: var(--dark); font-weight: 500; font-size: clamp(.95rem, 1.15vw, 1.12rem); line-height: 1.35; }
+  .speech.heard { max-width: min(16.5rem, 44vw); background: var(--dark); color: var(--light); }
+  .speech small { display: block; font-weight: 400; font-size: .8rem; opacity: .72; }
+  .speech .w { opacity: 0; } .speech .w.said { opacity: 1; }
+  .speech .cut { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: .45; transition: opacity .3s; }
+
+  /* first view: the name is my own label */
+  .home { position: fixed; left: var(--edge); bottom: max(var(--edge), env(safe-area-inset-bottom)); max-width: 33rem; pointer-events: none; transition: opacity .35s, visibility .35s; }
+  .home a { pointer-events: auto; }
+  h1 { font-size: clamp(3rem, 6.4vw, 6.5rem); letter-spacing: -.055em; line-height: .94; white-space: nowrap; margin-left: -.05em; }
+  .home p { margin-top: 1rem; font-size: 1.0625rem; max-width: 30rem; }
+  .links { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.3rem; }
+  .links a, .solid { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0 1rem; background: var(--light); color: var(--dark); text-decoration: none; font-weight: 500; transition: background-color .15s; }
+  .links a:hover, .solid:hover { background: var(--mark); }
+  .index { position: fixed; right: var(--edge); bottom: max(var(--edge), env(safe-area-inset-bottom)); width: min(19rem, 28vw); list-style: none; transition: opacity .35s, visibility .35s; }
+  .index button { display: block; width: 100%; padding: .6rem 0; border-top: 1px solid rgb(255 255 255 / .28); }
+  .index strong { display: block; font-weight: 500; } .index span { color: var(--soft); font-size: .92rem; line-height: 1.35; display: block; }
+  .index button:hover strong { color: var(--mark); }
+  body:not([data-at=home]) :is(.home, .index) { opacity: 0; visibility: hidden; }
+
+  /* close to a project: what it is, beside what it does */
+  .panel { position: fixed; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--side); padding: calc(var(--edge) + 3.6rem) var(--edge) var(--edge); background: var(--dark); display: flex; flex-direction: column; overflow-y: auto; }
+  .live .panel { transform: translateX(-101%); visibility: hidden; transition: transform .55s cubic-bezier(.3,.7,.1,1), visibility .55s; }
+  .live body[data-at=dictation] #dictation, .live body[data-at=livedeck] #livedeck, .live body[data-at=translator] #translator { transform: none; visibility: visible; transition-delay: .45s; }
+  .panel h2 { font-size: clamp(2.2rem, 3.4vw, 3.1rem); }
+  .panel p { margin-top: 1.1rem; } .panel .fact { color: var(--soft); }
+  .panel .ask { margin-top: 2rem; font-weight: 500; }
+  .choices { margin-top: .7rem; display: grid; gap: 1px; }
+  .choices button { padding: .75rem .9rem; background: #1b1f23; line-height: 1.4; transition: background-color .15s, color .15s; }
+  .choices button:hover { background: #2a3036; }
+  .choices button[aria-pressed=true] { background: var(--light); color: var(--dark); }
+  .next { margin-top: auto; padding-top: 2rem; color: var(--soft); }
+  .next button { color: var(--light); font-weight: 500; text-decoration: underline; text-underline-offset: .22em; text-decoration-thickness: 1px; min-height: 44px; }
+  .next button:hover { color: var(--mark); }
+
+  .back { position: fixed; z-index: 3; left: var(--edge); top: var(--edge); }
+  .follow { position: fixed; z-index: 1; left: 50%; bottom: max(var(--edge), env(safe-area-inset-bottom)); transform: translateX(-50%); padding: .7rem 1rem; background: var(--dark); max-width: min(30rem, 90vw); }
+  .live :is(.back, .follow) { opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s, background-color .15s; }
+  .live body:not([data-at=home]) .back, .live body[data-at=follow] .follow { opacity: 1; visibility: visible; }
+
+  @media (max-width: 1100px) { .home p { max-width: 25rem; } }
+  @media (max-width: 760px), (max-aspect-ratio: 1/1) {
+    h1 { font-size: clamp(3rem, 15.5vw, 6.5rem); }
+    .home { left: 0; right: 0; bottom: 0; max-width: none; padding: 1.3rem var(--edge) max(1.2rem, env(safe-area-inset-bottom)); background: var(--dark); } .home p { max-width: 34rem; margin-top: .8rem; font-size: 1rem; }
+    .links a { flex: 1 1 0; justify-content: center; padding: 0 .5rem; white-space: nowrap; } .links { margin-top: 1rem; }
+    .index { display: none; }
+    .panel { top: auto; width: 100%; max-height: 50svh; min-height: 50svh; padding: 1.4rem var(--edge) max(1.2rem, env(safe-area-inset-bottom)); }
+    .live .panel { transform: translateY(101%); }
+    .panel h2 { font-size: 2rem; } .panel p { margin-top: .75rem; } .panel .ask { margin-top: 1.2rem; }
+    .next { padding-top: 1.2rem; }
+    .speech { max-width: 62vw; font-size: .92rem; }
+    .speech.heard { width: calc(100vw - 16px); max-width: none; padding: .45rem .7rem; font-size: .82rem; white-space: nowrap; } .speech.heard small { display: inline-block; width: 4.4rem; font-size: .76rem; }
+    .back { top: max(1rem, env(safe-area-inset-top)); }
   }
-  * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; background: var(--fog); }
-  /* static page: no scrolling, so the header never moves on mobile */
-  html, body { overflow: hidden; overscroll-behavior: none; }
-  @media (max-height: 520px) { html, body { overflow: auto; } }
-  body {
-    font-family: "Newsreader", Georgia, serif;
-    color: var(--ink);
-    -webkit-font-smoothing: antialiased;
+
+  @media (max-width: 359px) { .speech.heard small { display: none; } }
+  /* a phone on its side: text low and wide, no list */
+  @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+    h1 { font-size: 2.9rem; } .home { max-width: 44rem; } .home p { max-width: 44rem; margin-top: .6rem; font-size: .95rem; } .links { margin-top: .8rem; } .index { display: none; }
+    .panel { padding-top: calc(var(--edge) + 3.2rem); } .speech { font-size: .88rem; }
   }
-  /* 100lvh: the header also fills the area behind Safari's bottom toolbar */
-  .scene {
-    position: fixed; top: 0; left: 0; right: 0; height: 100lvh;
-    background: linear-gradient(#c9cac8, #d6d6d3 45%, #b9bdbf 70%, #d3d3d0);
-  }
-  .scene img {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: 70% 100%;
-    opacity: 0; transition: opacity 2.4s cubic-bezier(.2,.6,.2,1);
-  }
-  .scene img.ready { opacity: 1; }
-  @media (max-aspect-ratio: 2/3) { .scene img { object-position: 60% 100%; } }
-  canvas {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    display: block; opacity: 0;
-    transition: opacity 2.4s cubic-bezier(.2,.6,.2,1);
-  }
-  canvas.ready { opacity: 1; }
-  /* fog bank behind the text, so it reads clearly over the mountain.
-     --tb / --tr = bottom / right edge of the text block, set by the script below */
-  .scene::after {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, rgba(211,211,208,.62) 0, rgba(211,211,208,.62) calc(var(--tr, 40rem) - 8rem), rgba(211,211,208,0) calc(var(--tr, 40rem) + 8rem));
-  }
-  @media (max-aspect-ratio: 2/3) {
-    .scene::after {
-      /* fog above a hand-drawn ridge line, which climbs from the lower left
-         to the upper right corner; the mountain shows below it */
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cfilter id='b' filterUnits='userSpaceOnUse' x='-20' y='-20' width='140' height='140'%3E%3CfeGaussianBlur stdDeviation='4.5 2'/%3E%3C/filter%3E%3Cpolygon points='-10,-10 110,-10 110,24 97.5,26 97,28 95,30.5 92,32 91,34 87,40 82,44 76,49 68,54 55,57 42,61 30,65.5 20,70 12,73.5 8,77 4,81 0,81.5 -10,81.5' fill='rgb(211,211,208)' fill-opacity='.9' filter='url(%23b)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
-    }
-  }
-  main {
-    position: relative;
-    min-height: 100svh;
-    padding: clamp(2rem, 8vh, 6rem) clamp(1.5rem, 7vw, 7rem);
-  }
-  h1 {
-    font-weight: 300;
-    font-variation-settings: "opsz" 72;
-    font-size: clamp(3.4rem, 10.5vw, 9.5rem);
-    line-height: .92;
-    letter-spacing: -.025em;
-    margin-top: clamp(1rem, 10vh, 7rem);
-  }
-  .about {
-    margin-top: clamp(1.2rem, 3.5vh, 2.2rem);
-    max-width: 27ch;
-    font-size: clamp(1.15rem, 1.9vw, 1.5rem);
-    line-height: 1.45;
-    color: var(--ink-soft);
-  }
-  .soon {
-    margin-top: 1rem;
-    font-style: italic;
-    font-size: clamp(1rem, 1.4vw, 1.15rem);
-    color: var(--ink-soft);
-  }
-  .link {
-    display: inline-flex; align-items: center; gap: .55rem;
-    margin-top: clamp(1.6rem, 4vh, 2.4rem);
-    min-height: 44px; padding: 0 1.15rem;
-    border: 1px solid rgba(36, 41, 45, .55); border-radius: 999px;
-    color: var(--ink); text-decoration: none;
-    font-size: 1.05rem; letter-spacing: .01em;
-    background: rgba(214, 214, 211, .35);
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    transition: background-color .25s ease, color .25s ease, border-color .25s ease;
-  }
-  .link:hover { background: var(--ink); color: #e9e9e6; border-color: var(--ink); }
-  .link:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-  .rise { opacity: 0; transform: translateY(.6rem); animation: rise 1.6s cubic-bezier(.2,.6,.2,1) forwards; }
-  .about.rise { animation-delay: .35s; }
-  .soon.rise { animation-delay: .7s; }
-  .links.rise { animation-delay: .95s; }
-  .links { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: clamp(1.6rem, 4vh, 2.4rem); }
-  .links .link { margin-top: 0; }
-  .link span { text-box: trim-both cap alphabetic; }
-  @keyframes rise { to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) {
-  .rise { animation: none; opacity: 1; transform: none; }
-    canvas, .scene img { transition: none; }
-  }
+  @media (pointer: coarse) { .tag { min-height: 44px; } }
+
+  /* no WebGL, or no script: a still picture and the same text, on a normal page */
+  html:not(.live) #scene { position: absolute; height: 100svh; }
+  html:not(.live) .home { position: relative; background: none; min-height: 100svh; bottom: auto; padding-bottom: var(--edge); display: flex; flex-direction: column; justify-content: flex-end; }
+  html:not(.live) :is(.index, .back, .follow, .next, .ask, .choices, #marks, #tags) { display: none; }
+  html:not(.live) .panel { position: relative; width: auto; max-width: 44rem; min-height: 0; max-height: none; padding: 2.5rem var(--edge); }
+  html:not(.live) body { overflow: auto; }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; transition-delay: 0s !important; } }
 </style>
 </head>
-<body>
-<div class="scene" aria-hidden="true">
-  <picture>
-    <source media="(max-aspect-ratio: 2/3)" type="image/avif" srcset="assets/header-portrait.avif?v=5">
-    <source media="(max-aspect-ratio: 2/3)" srcset="assets/header-portrait.webp?v=5">
-    <source type="image/avif" srcset="assets/header-landscape.avif?v=5">
-    <img src="assets/header-landscape.webp?v=4" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('ready')">
-  </picture>
-  <canvas id="sky"></canvas>
-</div>
+<body data-at="home">
+<canvas id="scene" aria-hidden="true"></canvas>
+<canvas id="marks" aria-hidden="true"></canvas>
+
 <main>
-  <h1 class="rise">Sjur<br>Kjørven</h1>
-  <p class="about rise">I&rsquo;m an AI engineer with a bachelor&rsquo;s degree in artificial intelligence.<br>I build agentic systems and AI&#8209;powered tools, from speech pipelines to self-improving agents, and I measure whether they actually&nbsp;work.</p>
-  <p class="soon rise">More here soon.</p>
-  <div class="links rise">
-  <a class="link" href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener">
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4V21H3V9.75Zm6.5 0h3.8v1.55h.06c.53-.96 1.83-1.97 3.77-1.97 4.03 0 4.77 2.53 4.77 5.82V21h-4v-5.1c0-1.22-.02-2.78-1.74-2.78-1.74 0-2 1.33-2 2.7V21h-4V9.75Z"/></svg>
-    <span>LinkedIn</span>
-  </a>
-  <a class="link" href="mailto:hello@sjur.me">
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M4.5 5h15A2.5 2.5 0 0 1 22 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5v-9A2.5 2.5 0 0 1 4.5 5Zm.4 2.2 7.1 5.4 7.1-5.4H4.9Z"/></svg>
-    <span>hello@sjur.me</span>
-  </a>
+  <div class="home">
+    <h1>Sjur Kjørven</h1>
+    <p>I’m an AI engineer with a bachelor’s degree in artificial intelligence. I build agentic systems and AI&#8209;powered tools, and I measure whether they actually&nbsp;work.</p>
+    <div class="links">
+      <a href="https://www.linkedin.com/in/sjur-raastad-kj%C3%B8rven-194b86352/" target="_blank" rel="noopener"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4V21H3V9.75Zm6.5 0h3.8v1.55h.06c.53-.96 1.83-1.97 3.77-1.97 4.03 0 4.77 2.53 4.77 5.82V21h-4v-5.1c0-1.22-.02-2.78-1.74-2.78-1.74 0-2 1.33-2 2.7V21h-4V9.75Z"/></svg><span>LinkedIn</span></a>
+      <a href="mailto:hello@sjur.me"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" fill-rule="evenodd" d="M4.5 5h15A2.5 2.5 0 0 1 22 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5v-9A2.5 2.5 0 0 1 4.5 5Zm.4 2.2 7.1 5.4 7.1-5.4H4.9Z"/></svg><span>hello@sjur.me</span></a>
+    </div>
   </div>
+
+  <nav aria-label="Projects"><ul class="index">
+    <li><button type="button" data-go="livedeck"><strong>LiveDeck</strong><span>Slides that follow the speaker</span></button></li>
+    <li><button type="button" data-go="dictation"><strong>Norwegian dictation</strong><span>Speech to clean text, on my own Mac</span></button></li>
+    <li><button type="button" data-go="translator"><strong>Live Translator</strong><span>One talk, four languages</span></button></li>
+  </ul></nav>
+
+  <button class="solid back" type="button">Back to the harbour</button>
+
+  <section class="panel" id="livedeck" aria-labelledby="t1">
+    <h2 id="t1" tabindex="-1">LiveDeck</h2>
+    <p>Presentation software that follows the speaker. It listens to the talk and puts the right picture, page or number on screen. The speaker can take over at any moment.</p>
+    <p class="fact">In five simulated rehearsals it made 29 of 32 slide changes, and was fooled by 2 of 26 traps.</p>
+    <p class="ask">Say one of these from the stage</p>
+    <div class="choices" id="lines">
+      <button type="button" aria-pressed="true">“I want to begin with a story about the bridge we built in 1998.”</button>
+      <button type="button" aria-pressed="false">“42 percent of the projects ran more than half a year late.”</button>
+      <button type="button" aria-pressed="false">“Before I go on, let me show you the map of the site.”</button>
+    </div>
+    <p class="next">Next: <button type="button" data-go="dictation">Norwegian dictation</button></p>
+  </section>
+
+  <section class="panel" id="dictation" aria-labelledby="t2">
+    <h2 id="t2" tabindex="-1">Norwegian dictation</h2>
+    <p>Hold a key, talk, let go. The text lands where the cursor is, without the false starts. Speech recognition and clean-up both run on my own Mac, so nothing I say leaves it.</p>
+    <p class="fact">Clean-up brings word errors down from 14.6% to 9.8%, measured on 26 recordings.</p>
+    <p class="fact">The sentence is a real one from the test set. In English: “Send it to Kari. No, sorry, to Per. He’s in charge of it now.”</p>
+    <p class="ask"><button class="solid" type="button" id="again">Say it again</button></p>
+    <p class="next">Next: <button type="button" data-go="translator">Live Translator</button></p>
+  </section>
+
+  <section class="panel" id="translator" aria-labelledby="t3">
+    <h2 id="t3" tabindex="-1">Live Translator</h2>
+    <p>For conferences: speech in one language, running text in another. It works between Norwegian, English, Mandarin and Lithuanian, and people join with one shared code.</p>
+    <p class="fact">Used at one real conference so far.</p>
+    <p class="ask">The speaker talks in</p>
+    <div class="choices" id="tongues">
+      <button type="button" aria-pressed="true" data-lang="no">Norwegian</button>
+      <button type="button" aria-pressed="false" data-lang="en">English</button>
+      <button type="button" aria-pressed="false" data-lang="zh-Hans">Mandarin</button>
+      <button type="button" aria-pressed="false" data-lang="lt">Lithuanian</button>
+    </div>
+    <p class="next">Next: <button type="button" data-go="livedeck">LiveDeck</button></p>
+  </section>
+
+  <p class="follow" aria-live="off"></p>
 </main>
-<script>
-  const fit = () => {
-    const r = document.querySelector('main').lastElementChild.getBoundingClientRect();
-    const a = document.querySelector('.about').getBoundingClientRect();
-    document.documentElement.style.setProperty('--tb', r.bottom + 'px');
-    document.documentElement.style.setProperty('--tr', a.right + 'px');
-  };
-  fit(); addEventListener('resize', fit); document.fonts.ready.then(fit);
-</script>
-<script type="module" src="veil.js?v=5"></script>
+<div id="tags"></div>
+<script type="module" src="app/main.js" onerror="document.documentElement.classList.remove('live')"></script>
 </body>
 </html>
