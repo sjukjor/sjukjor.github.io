@@ -30,6 +30,6 @@ For testing, `harbour` in the console has `go(place)`, `run(seconds)`, `held` (s
 
 ## Not in use
 
-- Photo version (live until this one is published): `veil.js`, `assets/header-*`, graded with `tools/grade_photo.py`. The photo is "mountain with fogs" by Paul Pastourmatzis on Unsplash (https://unsplash.com/photos/r0J9sGBWFOc, Unsplash License).
+- Photo version (live until 22 December 2026, kept whole in the branch `backup-mountain-2026-12-22`): `veil.js`, `assets/header-*`, graded with `tools/grade_photo.py`. The photo is "mountain with fogs" by Paul Pastourmatzis on Unsplash (https://unsplash.com/photos/r0J9sGBWFOc, Unsplash License).
 - AI version: `tools/colab_mountains.py`.
 - 3D version: `tools/render.js` (three.js; heightmap `assets/height.bin` from `tools/terrain.py`, Polyhaven CC0 textures). Run `python3 tools/render_server.py 4561 <outdir>` and open `/tools/render.html?name=landscape&w=2560&h=1440` or `?name=portrait&w=1290&h=2796`.
