@@ -61,11 +61,12 @@ void main() {
 const FS_CUT = HEAD + `in vec4 vT; uniform sampler2D uBase; out vec4 o; void main() { if (texture(uBase, vT.xy).a < .5) discard; o = vec4(1.); }`;
 const FS_NONE = HEAD + `out vec4 o; void main() { o = vec4(1.); }`;
 
-const fragment = (fig, skin) => HEAD + `
+// mir: the same world as the wet ground sees it, with everything left out that nobody can make out in a puddle
+const fragment = (fig, skin, mir) => HEAD + `
 ${fig ? 'in vec3 vQ; vec3 vP; vec3 vN; vec4 vT; float vM; vec2 vK;' : 'in vec3 vP; in vec3 vN; in vec4 vT; flat in float vM; in vec2 vK;'}
 uniform vec3 uEye, uSun; uniform mat4 uSM, uDM; uniform float uT; uniform vec4 uScan; uniform vec3 uDof; uniform vec4 uTopBox;
 uniform vec4 uCars[12]; uniform float uBeam; uniform vec4 uFeet[16]; uniform int uFeetN; ${skin ? 'uniform sampler2D uBase, uNormal; uniform float uHair;' : ''}
-uniform sampler2DShadow uShS, uShD; uniform sampler2D uTop, uNoise, uScreen;
+uniform sampler2DShadow uShS, uShD; uniform sampler2D uTop, uNoise, uScreen; ${fig || skin || mir ? '' : 'uniform sampler2D uWet; uniform vec4 uRef; uniform mat4 uVP;'}
 layout(location=0) out vec4 o;
 float sat(float x) { return clamp(x, 0., 1.); }
 // a repeating line that fades to its average instead of shimmering
@@ -100,7 +101,7 @@ float contact(vec3 p) {
   if (p.z < -12. && p.z > -23.) for (int i = 0; i < 12; i++) { vec4 c = uCars[i]; vec2 d = abs(p.xz - vec2(c.x - c.z * c.w, c.y)) - vec2(c.w - .25, .7); float q = length(max(d, 0.)); k *= 1. - .8 * exp(-q * q * 11.) - .14 * exp(-q * q * 1.6); }
   return k;
 }
-// what wet ground mirrors: shop fronts, street lamps, the big screen
+// what wet ground mirrors from afar: shop fronts, the big screen
 float mirror(vec3 p, vec3 r, float rough) {
   float L = .1 + .06 * r.y;
   if (r.z < -.02) {
@@ -108,12 +109,22 @@ float mirror(vec3 p, vec3 r, float rough) {
     if (t > 0. && h.x < 21.) { float shop = smoothstep(2.35 + b, 2.35 - b, h.y) * smoothstep(-b, b, h.y - .5) * (.62 + .38 * sin(h.x * 2.67)), up = smoothstep(9.5, 7., h.y) * smoothstep(2.6, 3.4, h.y) * (.5 + .5 * sin(h.y * 2.167 - 2.2)) * (.5 + .5 * sin(h.x * 2.67)) * (.5 + .5 * sin(h.x * .9)); L = mix(L, .03 + 1.5 * shop + .5 * up, smoothstep(60., 25., t) * smoothstep(12., 9., h.y)); }
     if (p.z < -22.) { t = (${STAGE.z}. - p.z) / r.z; h = p + r * t - vec3(${STAGE.x}., ${(STAGE.y + STAGE.h / 2).toFixed(2)}, 0.); b = 2.4 + rough * t * .8; if (t > 0.) L += .8 * uBeam * smoothstep(${(STAGE.w / 2).toFixed(1)} + b, ${(STAGE.w / 2).toFixed(1)} - b, abs(h.x)) * smoothstep(${(STAGE.h / 2).toFixed(1)} + b, ${(STAGE.h / 2).toFixed(1)} - b, abs(h.y)); }
   }
-  for (int i = -1; i < 2; i++) for (int k = 0; k < 2; k++) {
+  return L;
+}
+// and the long streaks under the street lamps
+float streaks(vec3 p, vec3 r) {
+  float L = 0.; for (int i = -1; i < 2; i++) for (int k = 0; k < 2; k++) {
     float o = k == 0 ? 0. : .5; vec3 l = vec3(${LAMPS.x}. + (floor((p.x + r.x * 6. - ${LAMPS.x}.) / ${LAMPS.gap}. + .5 - o) + float(i) + o) * ${LAMPS.gap}., 6.7, k == 0 ? -14.1 : -21.2) - p; float q = length(l); l /= q;
     float la = (r.x * l.z - r.z * l.x) / (length(r.xz) * length(l.xz) + 1e-3), ve = r.y - l.y; L += 1.5 * exp(-la * la * 260. - ve * ve * 14.) * smoothstep(60., 10., q) * smoothstep(1.5, 1.05, abs(l.x * q - r.x * 6.) / ${LAMPS.gap}.);
   }
   return L;
 }
+${fig || skin || mir ? '' : `// up close the ground mirrors a real picture of the street, drawn upside down. What stands on the ground is sharp there, what is high up is drawn out
+float wet(vec3 p, vec2 wob, float rough, float lift) {
+  vec4 c = uVP * vec4(p + vec3(0., lift, 0.), 1.); vec2 q = c.xy / c.w * .5 + .5; float h = textureLod(uWet, q, 4.).a; q += wob * (.12 + h) * vec2(1., 1.6);
+  float s = rough * (.004 + h * .3), l = log2(max(1., s * uRef.y * .32)), L = 0., w = 0.;
+  for (int i = -4; i < 5; i++) { float x = float(i) * .25, g = exp(-x * x * 2.2), t = textureLod(uWet, q + vec2(0., x * s), l).r; L -= log(max(.004, 1. - t * t)) * g; w += g; } return L / (w * uDof.z);
+}`}
 // facades: windows sized in metres, evenly spread along the wall
 void wall(inout float alb, inout float glass, inout float emit, inout vec3 n) {
   float W = 2. * vT.z, cnt = max(1., floor(W / 2.35)), cw = W / cnt, u = vT.x / cw + cnt * .5, v = vT.y / 2.9, fl = floor(v);
@@ -132,7 +143,7 @@ void wall(inout float alb, inout float glass, inout float emit, inout vec3 n) {
 }
 ${fig ? FIG : ''}
 void main() {
-  ${fig ? 'trace();' : ''}
+  ${fig ? 'trace();' : ''} ${mir ? 'if (vP.y < -.13 || vN.y > .9 && vP.y < .03) discard;' : ''}
   vec3 N = normalize(vN), V = uEye - vP; float dist = length(V); V /= dist; ${fig ? '' : 'if (!gl_FrontFacing && vM != 2.) N = -N;'}
   vec3 G = N; float m = floor(vM + .5), alb = vK.x, glass = 0., spec = 0., emit = 0., wrap = 0.;
   vec4 n1 = texture(uNoise, vP.xz * .013), n2 = texture(uNoise, vP.xz * .11), hb = top(vP.xz);
@@ -177,7 +188,7 @@ void main() {
   // open sky above each point, from the blurred height map
   vec3 ho = vP + G * .5; vec4 hq = top(ho.xz); float ao = 1. - .8 * sat(sat((hq.g - vP.y) / 2.2) * .4 + sat((hq.b - vP.y) / 7.) * .5 + sat((hq.a - vP.y) / 16.) * .5);
   if (m == 14. || m == 12.) ao *= mix(.55, 1., sat((vP.y - .05) * 1.1)); ${fig ? 'ao *= vT.y;' : skin ? 'ao *= mix(.55, 1., sat(vT.w * 1.1)) * vT.z;' : ''}
-  float con = m == 0. || m == 1. || m == 5. ? contact(vP) : 1.; ao *= con;
+  float con = ${mir ? '1.' : 'm == 0. || m == 1. || m == 5. ? contact(vP) : 1.'}; ao *= con;
   float ndl = dot(N, uSun), sh = 0.;
   if (ndl > -wrap) { vec3 p = vP + G * (.05 + .1 * (1. - sat(ndl))); sh = min(shade(uShS, uSM, p, 1. / 4096.), shade(uShD, uDM, vP + G * ${fig ? '.03 + uSun * .1' : skin ? '.02 + uSun * .03' : '.025'}, 1. / 2048.)); }
   float sun = sat((ndl + wrap) / (1. + wrap)) * sh, sky = (.62 + .38 * N.y) * ao, bounce = .13 * sat(-N.y * .6 + .5) * ao;
@@ -185,9 +196,9 @@ void main() {
   ${fig || skin ? 'float rim = pow(1. - sat(dot(N, V)), 2.6)' + (skin ? ' * (1. - uHair)' : '') + '; L += (alb * .5 + .07) * rim * ao * (.35 + .9 * sat(-N.z * .8 + .3) + .5 * sat(N.y)) * 1.5;' : ''}
   vec3 H = normalize(uSun + V); float fr = pow(1. - sat(dot(N, V)), 5.);
   if (spec > 0.) L += spec * (pow(sat(dot(N, H)), 60.) * .8 * sh + (.03 + .34 * fr) * sat(reflect(-V, N).y * .8 + .25) * ao);
-  if (m == 12. && dist < 90.) L += mirror(vP, reflect(-V, N), .16) * (.045 + .7 * fr) * (spec * 2.) * ao;
+  if (m == 12. && dist < 90.) L += (mirror(vP, reflect(-V, N), .16) + streaks(vP, reflect(-V, N))) * (.045 + .7 * fr) * (spec * 2.) * ao;
   if (glass > 0.) { vec3 r = reflect(-V, N); float s = mix(.1, .85, smoothstep(-.12, .45, r.y)); L = mix(L, L * .5 + (.06 + .94 * fr) * s * .42, glass); }
-  if (m == 7.) {                                             // water: small waves, and a short march to find what it mirrors
+${mir ? '' : `  if (m == 7.) {                                             // water: small waves, and a short march to find what it mirrors
     float far = smoothstep(260., 30., dist); vec2 w = vP.xz;
     vec2 a = texture(uNoise, w * .035 + vec2(uT * .006, uT * .003)).rg + texture(uNoise, w * vec2(.09, .13) - vec2(uT * .009, -uT * .005)).gb - 1., b = texture(uNoise, w * vec2(.3, .42) + vec2(-uT * .02, uT * .016)).rg - .5;
     N = normalize(vec3((a * .05 + b * .05 * far).x, 1., (a * .11 + b * .12 * far).y)); vec3 r = reflect(-V, N); r.y = abs(r.y) + .02; float hit = 0., t = .6;
@@ -197,17 +208,21 @@ void main() {
     for (int i = -2; i < 3; i++) { vec3 l = vec3(${LAMPS.x}. + (floor((rp.x - ${LAMPS.x}.) / ${LAMPS.gap}. + .5) + float(i)) * ${LAMPS.gap}., 6.7, -14.1) - vP; l /= length(l); float la = (normalize(r.xz).x * l.z - normalize(r.xz).y * l.x) / length(l.xz), ve = r.y - l.y; lamp += exp(-la * la * 1500. - ve * ve * 34.); }
     L = .012 + .008 * a.x + mix(skyL, seen, hit * smoothstep(70., 30., t)) * (fr * 1.5 + .04) + lamp * .42;
   }
-  L += emit; L = mix(L, .075, 1. - exp(-max(0., dist - 60.) * .0016));
+  L += emit${mir ? ' * 2.6' : ''}; L = mix(L, .075, 1. - exp(-max(0., dist - 60.) * .0016));
   if (m < 2. && N.y > .9) {                                  // it has been raining: a thin film everywhere, puddles in the low spots
-    float puddle = smoothstep(.56, .66, texture(uNoise, vP.xz * .037 + .3).g * .75 + n2.a * .25) * smoothstep(95., 35., dist), gloss = mix(.42, 1., puddle); vec3 wn = normalize(vec3((n2.r - .5) * .1, 1., (n2.g - .5) * .1) * vec3(1. - puddle * .85, 1., 1. - puddle * .85));
-    float f1 = .05 + .95 * pow(1. - sat(dot(wn, V)), 3.2); L = L * mix(.82, .55, puddle) + mirror(vP, reflect(-V, wn), mix(.09, .02, puddle)) * f1 * gloss * mix(.6, 1., ao) * smoothstep(150., 60., dist * .8) * mix(.35, 1., con);
+    float puddle = smoothstep(.56, .66, texture(uNoise, vP.xz * .037 + .3).g * .75 + n2.a * .25) * smoothstep(95., 35., dist), gloss = mix(m == 1. ? .8 : .58, 1.1, puddle); vec3 wn = normalize(vec3((n2.r - .5) * .1, 1., (n2.g - .5) * .1) * vec3(1. - puddle * .85, 1., 1. - puddle * .85));
+    float f1 = .05 + .95 * pow(1. - sat(dot(wn, V)), 3.2), rough = mix(.09, .02, puddle), R = 0.; vec3 r = reflect(-V, wn); ${fig || skin ? '' : `
+    if (uRef.z > 0.) { vec2 g = texture(uNoise, vP.xz * .9).rg - .5; R = wet(vP, (g * .05 + (n2.rg - .5) * .06) * (1. - puddle * .9), mix(1., .16, puddle), m == 1. ? .24 : 0.); }`}
+    ${fig || skin ? 'R = mirror(vP, r, rough);' : 'if (uRef.z < 1.) R = mix(mirror(vP, r, rough), R, uRef.z);'} R += streaks(vP, r);
+    L = L * mix(m == 1. ? .6 : .7, .42, puddle) + R * f1 * gloss * mix(.6, 1., ao) * smoothstep(150., 60., dist * .8) * mix(.35, 1., con);
   }
   // the scan: a wave across the ground that lights up every surface it crosses
   float d = distance(vP.xz, uScan.xy), g = 0.;
   if (uScan.w > 0. && d < uScan.z) { float ring = exp((d - uScan.z) / (uScan.w * 16.)), e = exp((d - uScan.z) / (uScan.w * .5)); vec3 an = abs(G); float s = uDof.x > .5 ? 4. : 1.; vec3 q = vP * s; float l = max(max(line(q.y, .05) * step(an.y, .9), line(q.x, .035) * step(an.x, .9)), line(q.z, .035) * step(an.z, .9)); g = sat(ring * l * .8 + e * .55 + ring * .05); }
+  `}
   float k = 1. - exp(-L * uDof.z);
   // alpha is sharpness: 1 in focus. Traced people use it for soft edges too
-  o = vec4(sqrt(k), g, vK.y, ${fig ? 'vT.x' : '1. - sat(abs(1. - uDof.y / dist) * uDof.x)'});
+  o = ${mir ? 'vec4(sqrt(k), 0., 0., sat(vP.y / 12.));' : `vec4(sqrt(k), g, vK.y, ${fig ? 'vT.x' : '1. - sat(abs(1. - uDof.y / dist) * uDof.x)'});`}
 }`;
 
 
@@ -351,7 +366,11 @@ export function camera(canvas, accent) {
     jobs.push(() => { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(s.map((x) => gl.getShaderInfoLog(x)).join('\n') + gl.getProgramInfoLog(p)); });
     return o;
   };
-  const P = { mesh: program(VS_MESH, fragment(false)), body: program(VS_BODY, fragment(false)), fig: program(VS_FIG, fragment(true)), skin: program(VS_SKIN, fragment(false, true)), skinD: program(VS_SKIN, FS_NONE), hairD: program(VS_SKIN, FS_CUT), meshD: program(VS_MESH, FS_NONE), bodyD: program(VS_BODY, FS_NONE), top: program(VS_FULL, FS_TOP), post: program(VS_FULL, FS_POST), glow: program(VS_FULL, FS_GLOW), ao: program(VS_FULL, FS_AO), mix: program(VS_FULL, FS_MIX), sky: program(VS_FULL, FS_SKY) };
+  const P = { mesh: program(VS_MESH, fragment(false)), body: program(VS_BODY, fragment(false)), fig: program(VS_FIG, fragment(true)), meshD: program(VS_MESH, FS_NONE), bodyD: program(VS_BODY, FS_NONE), top: program(VS_FULL, FS_TOP), post: program(VS_FULL, FS_POST), glow: program(VS_FULL, FS_GLOW), sky: program(VS_FULL, FS_SKY) };
+  // what only the close-ups need is built after the first picture, and used once the graphics driver is done with it
+  const later = () => { late = { n: jobs.length }; Object.assign(P, { skin: program(VS_SKIN, fragment(false, true)), skinD: program(VS_SKIN, FS_NONE), hairD: program(VS_SKIN, FS_CUT), ao: program(VS_FULL, FS_AO), mix: program(VS_FULL, FS_MIX), meshR: program(VS_MESH, fragment(false, false, true)), skinR: program(VS_SKIN, fragment(false, true, true)) }); };
+  const par = gl.getExtension('KHR_parallel_shader_compile'); let late = null;
+  const built = () => { if (!late || late.bad) return false; if (late.ok) return true; if (par && Object.values(P).some((q) => !gl.getProgramParameter(q.p, par.COMPLETION_STATUS_KHR))) return false; try { for (const j of jobs.slice(late.n)) j(); return late.ok = true; } catch (e) { console.warn('Simpler close-ups:', e); late.bad = true; return false; } };
   let cur; const use = (q) => { cur = q; gl.useProgram(q.p); };
   const L = (n) => cur.loc[n] ?? (cur.loc[n] = gl.getUniformLocation(cur.p, n));
   const f = (n, ...v) => gl[`uniform${v.length}f`](L(n), ...v), mat = (n, m) => gl.uniformMatrix4fv(L(n), false, m), unit = (n, i) => gl.uniform1i(L(n), i);
@@ -380,8 +399,7 @@ export function camera(canvas, accent) {
   }; let blank, flatN;
   const bind = (u, t) => { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); };
   const uploadCast = () => { bind(10, bonesT); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, people.N * 3, cast.used, gl.RGBA, gl.FLOAT, cast.rows); for (const k in people.bodies) { const b = people.bodies[k]; b.list.forEach((l, i) => { if (l.length) instData(b.inst[i], l); }); } if (cast.prop) instData(propV.inst, cast.prop); };
-  // coarser: how many levels to step down, for shadows
-  const drawCast = (color, coarser = 0) => {
+  const drawCast = (color) => {
     for (const hair of [false, true]) {
       if (!color) { use(hair ? P.hairD : P.skinD); mat('uVP', dynM); if (hair) unit('uBase', 11); } else f('uHair', hair ? 1 : 0); unit('uBones', 10);
       for (const k in people.bodies) { const b = people.bodies[k]; b.list.forEach((l, i) => { if (!l.length) return; for (const p of b.lod[i]) if (p.hair === hair) { if (color || hair) { bind(11, b.base); if (color) bind(12, b.normal); } gl.bindVertexArray(p.vao); gl.drawElementsInstanced(gl.TRIANGLES, p.n, p.type, p.off, l.length / 8); } }); }
@@ -444,6 +462,19 @@ export function camera(canvas, accent) {
     use(P.ao); lens(v); f('uPx', 1 / W, 1 / Hh); f('uR', .42); onto(a); gl.drawArrays(gl.TRIANGLES, 0, 3);
     use(P.mix); lens(v); unit('uC', 5); unit('uAO', 14); f('uHalf', 1 / w, 1 / h); onto(m); gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  // the street upside down, small, with height above the ground in the fourth channel
+  const DIV = phone ? 4 : 3, clamp01 = (x) => Math.min(1, Math.max(0, x)); let wetT = null;
+  const reflect = (VP, eye, light, sky) => {
+    const w = Math.ceil(W / DIV), h = Math.ceil(Hh / DIV);
+    if (wetT?.w !== w || wetT.h !== h) {
+      if (wetT) { gl.deleteTexture(wetT.t); gl.deleteFramebuffer(wetT.b); gl.deleteRenderbuffer(wetT.d); } const t = tex(18, gl.LINEAR_MIPMAP_LINEAR), b = gl.createFramebuffer(), d = gl.createRenderbuffer(); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); wetT = { t, b, d, w, h };
+    }
+    const M2 = VP.slice(), e = [eye[0], -eye[1], eye[2]]; for (let i = 4; i < 8; i++) M2[i] *= -1;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, wetT.b); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.frontFace(gl.CW); gl.depthFunc(gl.LEQUAL);
+    if (cast) { light(P.skinR, M2, e); drawCast(true); } light(P.meshR, M2, e); drawParts(); drawWorld();
+    gl.frontFace(gl.CCW); gl.colorMask(true, true, true, false); sky(-1); gl.colorMask(true, true, true, true); bind(18, wetT.t); gl.generateMipmap(gl.TEXTURE_2D);
+  };
   const glowPass = () => {
     const w = Math.ceil(W / 5), h = Math.ceil(Hh / 5), a = target('a', 7, w, h), b = target('b', 8, w, h); gl.disable(gl.DEPTH_TEST); use(P.glow); gl.bindVertexArray(full);
     pass(5, a, 1.1 / w, 0, .74); pass(7, b, 0, 1.1 / h, 0); pass(8, a, 2.8 / w, 0, 0); gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.CONSTANT_ALPHA); gl.blendColor(0, 0, 0, .55); pass(7, b, 0, 2.8 / h, 0); gl.disable(gl.BLEND);
@@ -477,7 +508,7 @@ export function camera(canvas, accent) {
 
   const api = {
     gl, resize, size: () => [W, Hh],
-    ready: () => { for (const j of jobs) j(); }, people, load: () => load(gl),
+    ready: () => { for (const j of jobs) j(); }, people, load: () => { later(); return load(gl); },
     screen(source) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, screenT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D); },
     // view: eye, target, fov, shift (where on screen the target sits), blur, scan [x, z, radius, width]
     matrix(v) {
@@ -486,9 +517,9 @@ export function camera(canvas, accent) {
       return mul(p, look(v.eye, v.target));
     },
     draw(v) {
-      if (!baked) bake(); const close = v.dist < 75;
+      if (!baked) bake(); const close = v.dist < 75 && built();
       const far = (a) => Math.hypot(a.x - v.eye[0], (a.y || 0) + 1 - v.eye[1], a.z - v.eye[2]);
-      cast = people.ready && v.dist < 75 ? (ready(), stage(v, v.glow)) : null; if (cast) uploadCast();
+      cast = people.ready && close ? (ready(), stage(v, v.glow)) : null; if (cast) uploadCast();
       near = v.dist > 34 ? [] : agents.filter((a) => a.kind === 'person' && !cast?.drawn.has(a) && far(a) < (a.fine ? 26 : 8)).sort((a, b) => far(a) - far(b)).slice(0, v.most ?? 5);
       upload(v.glow); const VP = v.vp;
       // shadows of moving things, fitted tightly around what the camera looks at
@@ -496,18 +527,23 @@ export function camera(canvas, accent) {
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.4, 2);
       gl.bindFramebuffer(gl.FRAMEBUFFER, shD.b); gl.viewport(0, 0, DS, DS); gl.clear(gl.DEPTH_BUFFER_BIT);
       use(P.meshD); mat('uVP', dynM); drawParts(); use(P.bodyD); mat('uVP', dynM); drawPeople(0, true); if (cast) drawCast(false); gl.disable(gl.POLYGON_OFFSET_FILL);
+      const B = BOUNDS, beams = new Float32Array(48).fill(999); let bi = 0; for (const a of agents) if (a.lane !== undefined) { beams[bi++] = a.x + a.dir * a.len / 2; beams[bi++] = a.z; beams[bi++] = a.dir; beams[bi++] = a.len / 2; }
+      const prints = new Float32Array(64); (cast?.prints || []).forEach((q, i) => prints.set(q.slice(1), i * 4));
+      const light = (q, VP, eye) => {
+        use(q); mat('uVP', VP); mat('uSM', sunM); mat('uDM', dynM); f('uEye', ...eye); f('uSun', ...SUN); f('uT', v.time); f('uBeam', v.beam ?? 1); gl.uniform4fv(L('uCars[0]'), beams); gl.uniform4fv(L('uFeet[0]'), prints); gl.uniform1i(L('uFeetN'), cast?.prints.length || 0); f('uScan', ...v.scan); f('uDof', v.blur, v.dist, v.expose); f('uTopBox', B.x0, B.z0, 1 / (B.x1 - B.x0), 1 / (B.z1 - B.z0));
+        unit('uShS', 0); unit('uShD', 1); unit('uTop', 2); unit('uNoise', 3); unit('uScreen', 4); if (q === P.skin || q === P.skinR) { unit('uBase', 11); unit('uNormal', 12); }
+      };
+      const z = nrm(sub(v.eye, v.target)), x = nrm(crs([0, 1, 0], z)), y = crs(z, x), th = Math.tan(v.fov / 2), aw = th * W / Hh;
+      const sky = (up) => { use(P.sky); gl.uniformMatrix3fv(L('uRay'), false, [...x.map((k) => k * aw), ...y.map((k) => k * th), ...x.map((k, i) => -k * aw * v.shift[0] - y[i] * th * v.shift[1] - z[i])].map((k, i) => i % 3 === 1 ? k * up : k)); f('uSun', ...SUN); f('uDof', v.blur, 0, v.expose); unit('uNoise', 3); gl.bindVertexArray(full); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+      const wetK = close ? clamp01((75 - v.dist) / 7) : 0; if (wetK) reflect(VP, v.eye, light, sky);
       gl.bindFramebuffer(gl.FRAMEBUFFER, ms.b); gl.viewport(0, 0, W, Hh); gl.clearColor(.1, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       // depth first, so that every pixel is only lit once
       gl.colorMask(false, false, false, false); use(P.meshD); mat('uVP', VP); drawParts(); drawWorld(world.solid); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL);
-      const B = BOUNDS, beams = new Float32Array(48).fill(999); let bi = 0; for (const a of agents) if (a.lane !== undefined) { beams[bi++] = a.x + a.dir * a.len / 2; beams[bi++] = a.z; beams[bi++] = a.dir; beams[bi++] = a.len / 2; }
-      const prints = new Float32Array(64); (cast?.prints || []).forEach((q, i) => prints.set(q.slice(1), i * 4));
       for (const q of [near.length && P.fig, cast && P.skin, P.body, P.mesh].filter(Boolean)) {
-        use(q); mat('uVP', VP); mat('uSM', sunM); mat('uDM', dynM); f('uEye', ...v.eye); f('uSun', ...SUN); f('uT', v.time); f('uBeam', v.beam ?? 1); gl.uniform4fv(L('uCars[0]'), beams); gl.uniform4fv(L('uFeet[0]'), prints); gl.uniform1i(L('uFeetN'), cast?.prints.length || 0); f('uScan', ...v.scan); f('uDof', v.blur, v.dist, v.expose); f('uTopBox', B.x0, B.z0, 1 / (B.x1 - B.x0), 1 / (B.z1 - B.z0));
-        unit('uShS', 0); unit('uShD', 1); unit('uTop', 2); unit('uNoise', 3); unit('uScreen', 4);
-        if (q === P.body) drawPeople(v.crowd); else if (q === P.fig) figures(v); else if (q === P.skin) { unit('uBase', 11); unit('uNormal', 12); drawCast(true); } else { drawParts(); drawWorld(); }
+        light(q, VP, v.eye); if (q === P.mesh || q === P.body) { unit('uWet', 18); f('uRef', 0, Hh / DIV, wetK, 0); }
+        if (q === P.body) drawPeople(v.crowd); else if (q === P.fig) figures(v); else if (q === P.skin) drawCast(true); else { drawParts(); drawWorld(); }
       }
-      const z = nrm(sub(v.eye, v.target)), x = nrm(crs([0, 1, 0], z)), y = crs(z, x), th = Math.tan(v.fov / 2), aw = th * W / Hh;
-      use(P.sky); gl.uniformMatrix3fv(L('uRay'), false, [...x.map((k) => k * aw), ...y.map((k) => k * th), ...x.map((k, i) => -k * aw * v.shift[0] - y[i] * th * v.shift[1] - z[i])]); f('uSun', ...SUN); f('uDof', v.blur, 0, v.expose); unit('uNoise', 3); gl.bindVertexArray(full); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      sky(1);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.b); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rs); gl.blitFramebuffer(0, 0, W, Hh, 0, 0, W, Hh, gl.COLOR_BUFFER_BIT | (close ? gl.DEPTH_BUFFER_BIT : 0), gl.NEAREST);
       gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
       if (close) occlude(v); glowPass(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); use(P.post); unit('uC', close ? 15 : 5); unit('uG', 8); f('uPx', 1 / W, 1 / Hh); f('uT', v.time); f('uBlur', v.blur * Hh / 1000); f('uFade', v.fade); f('uAcc', ...accent);
