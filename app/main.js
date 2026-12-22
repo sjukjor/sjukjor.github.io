@@ -140,6 +140,8 @@ function start() {
 
   /* ---- what each project does when you are there ---- */
   const wait = (ms) => new Promise((r) => setTimeout(r, calm ? 0 : ms)); let turn = 0;
+  // the demos carry on by themselves, unless the visitor leaves, picks something, or prefers less motion
+  const then = async (mine, ms, f) => { if (calm) return; do await wait(ms); while (document.hidden && mine === turn); if (mine === turn) f(); };
   const bubble = (cls) => { const e = document.createElement('div'); e.className = 'speech ' + cls; tags.append(e); return e; };
   const talk = bubble(''), heard = listeners.map(() => bubble('heard')), said = bubble(''), hostSays = bubble('');
   const words = (s, cls = '') => s.split(' ').map((w) => `<span class="w ${cls}">${w} </span>`).join('');
@@ -154,21 +156,22 @@ function start() {
       talk.lang = 'no'; talk.innerHTML = `<small>What it hears</small>${words('Send det til')}<span class="x">${words('Kari. Nei, sorry, til')}</span>${words('Per. Han har ansvaret nå.')}`; talk.classList.add('on');
       if (!await reveal(talk, mine, 210)) return; await wait(500); if (mine !== turn) return;
       for (const w of talk.querySelectorAll('.x .w')) w.classList.add('cut'); await wait(1300); if (mine !== turn) return;
-      talk.innerHTML = '<small>What it types</small>Send det til Per. Han har ansvaret nå.';
+      talk.innerHTML = '<small>What it types</small>Send det til Per. Han har ansvaret nå.'; then(mine, 5000, acts.dictation);
     },
     async livedeck() { const mine = ++turn; hush(); await wait(t < 1 ? 2100 : 0); if (mine === turn) lineUp(lines.findIndex((b) => b.ariaPressed === 'true')); },
     async translator() { const mine = ++turn; hush(); await wait(t < 1 ? 1900 : 0); if (mine === turn) speak(tongues.find((b) => b.ariaPressed === 'true').dataset.lang); },
   };
   $('#again').onclick = () => acts.dictation();
   const press = (list, b) => list.forEach((o) => o.setAttribute('aria-pressed', o === b));
-  const lineUp = async (i) => { const mine = ++turn; press(lines, lines[i]); hostSays.innerHTML = words(lines[i].textContent); hostSays.classList.add('on'); await reveal(hostSays, mine, 85); if (mine === turn) slide(i); };
-  lines.forEach((b, i) => (b.onclick = () => lineUp(i)));
-  const speak = async (lang) => {
+  const lineUp = async (i, stay = 4500) => { const mine = ++turn; press(lines, lines[i]); hostSays.innerHTML = words(lines[i].textContent); hostSays.classList.add('on'); await reveal(hostSays, mine, 85); if (mine !== turn) return; slide(i); then(mine, stay, () => lineUp((i + 1) % lines.length)); };
+  lines.forEach((b, i) => (b.onclick = () => lineUp(i, 8000)));
+  const speak = async (lang, stay = 4500) => {
     const mine = ++turn, rest = Object.keys(TEXT).filter((k) => k !== lang); press(tongues, tongues.find((b) => b.dataset.lang === lang)); for (const h of heard) h.classList.remove('on');
     said.lang = lang; said.innerHTML = `<small>${NAMES[lang]}</small>` + (lang === 'zh-Hans' ? [...TEXT[lang]].map((c) => `<span class="w">${c}</span>`).join('') : words(TEXT[lang])); said.classList.add('on'); if (!await reveal(said, mine, lang === 'zh-Hans' ? 90 : 170)) return;
     for (const [i, h] of heard.entries()) { if (mine !== turn) return; h.lang = rest[i]; h.innerHTML = `<small>${NAMES[rest[i]]}</small>${TEXT[rest[i]]}`; h.classList.add('on'); await wait(260); }
+    then(mine, stay, () => speak(tongues[(tongues.findIndex((b) => b.dataset.lang === lang) + 1) % tongues.length].dataset.lang));
   };
-  tongues.forEach((b) => (b.onclick = () => speak(b.dataset.lang)));
+  tongues.forEach((b) => (b.onclick = () => speak(b.dataset.lang, 8000)));
   // hang a bubble over someone's head, kept inside the free part of the picture
   let hung = []; const strip = (e, i) => { e.style.transform = `translate(8px,${(H - tall.translator - (3 - i) * 36 - 2).toFixed(1)}px)`; };   // on a phone: one line per language
   const hang = (e, a, dx, dy, side = 0, below) => { if (!e.classList.contains('on')) return; const q = project(a.x, (a.y || 0) + a.h + .08, a.z), foot = below && project(a.x, a.y || 0, a.z); if (!q) return; if (foot) q[1] = foot[1] + e.offsetHeight; const w = e.offsetWidth, h = e.offsetHeight, l = narrow ? 8 : view.shift[0] * W + 16, x = clamp(q[0] + dx - (side ? w : 0), l, W - w - 8), top = clamp(q[1] - h + dy, narrow ? 70 : 12, H - h - (narrow ? tall[at] + 6 : 12)); let y = top; for (const r of hung) if (over(r, [x - 4, y - 5, w + 8, h + 10])) y = r[1] + r[3] + 6; hung.push([x, y, w, h]); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; if (q[0] < l || y + h > q[1] && !foot) return; ink.globalAlpha = 1; ink.strokeStyle = '#fff'; ink.lineWidth = 1.5; ink.beginPath(); ink.moveTo(q[0], foot ? foot[1] + 4 : q[1] + 3); ink.lineTo(clamp(q[0], x + 1, x + w - 1), foot ? y + 1 : y + h - 1); ink.stroke(); };
