@@ -79,7 +79,7 @@ export function step(dt) {
     if (c.x > LEFT + SPAN) { c.x -= SPAN; c.trail = []; } if (c.x < LEFT) { c.x += SPAN; c.trail = []; }
   }
   for (const p of agents) if (p.kind === 'person') {
-    p.phase += p.v * dt * 4.1 / (p.h / 1.75);
+    p.phase += p.v * dt * 4.1 / (p.h / 1.75); p.walked = (p.walked || 0) + p.v * dt;
     if (!p.route) continue;
     const t = p.route[p.leg], dx = t[0] - p.x, dz = t[1] - p.z, d = Math.hypot(dx, dz); let want = p.pace;
     if (p.cx !== undefined) {

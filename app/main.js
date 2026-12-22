@@ -143,7 +143,7 @@ function start() {
   const bubble = (cls) => { const e = document.createElement('div'); e.className = 'speech ' + cls; tags.append(e); return e; };
   const talk = bubble(''), heard = listeners.map(() => bubble('heard')), said = bubble(''), hostSays = bubble('');
   const words = (s, cls = '') => s.split(' ').map((w) => `<span class="w ${cls}">${w} </span>`).join('');
-  const reveal = async (e, mine, ms) => { for (const w of e.querySelectorAll('.w')) { if (mine !== turn) return false; w.classList.add('said'); await wait(/[.,]/.test(w.textContent) ? ms * 2 : ms); } return mine === turn; };
+  const reveal = async (e, mine, ms) => { view.voice = { dictation: talker, translator: speaker, livedeck: host }[at]; try { for (const w of e.querySelectorAll('.w')) { if (mine !== turn) return false; w.classList.add('said'); await wait(/[.,]/.test(w.textContent) ? ms * 2 : ms); } return mine === turn; } finally { if (mine === turn) view.voice = null; } };
   const hush = () => { for (const e of [talk, said, hostSays, ...heard]) e.classList.remove('on'); };
   const lines = [...document.querySelectorAll('#lines button')], tongues = [...document.querySelectorAll('#tongues button')];
   const TEXT = { no: 'God morgen, og velkommen til konferansen.', en: 'Good morning, and welcome to the conference.', 'zh-Hans': '早上好，欢迎参加本次会议。', lt: 'Labas rytas ir sveiki atvykę į konferenciją.' }, NAMES = { no: 'Norwegian', en: 'English', 'zh-Hans': 'Mandarin', lt: 'Lithuanian' };
@@ -247,4 +247,6 @@ function start() {
   api.run = (s) => { for (let i = 0; i < s * 30; i++) tick(1 / 30); };   // for tests: run without waiting for the screen
   if (calm) for (let i = 0; i < 600; i++) { step(.033); if (i % 8 === 0) track(); }
   size(); fromHash(); if (at !== 'home') { t = 1; first = false; seen = 1e3; } requestAnimationFrame(frame); performance.mark('harbour');
+  // real people come after the first picture
+  cam.people.onload = () => (dirty = true); api.people = new Promise((r) => setTimeout(r, 60)).then(cam.load).catch((e) => console.warn('Simpler figures:', e));
 }

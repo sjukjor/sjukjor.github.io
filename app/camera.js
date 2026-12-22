@@ -1,6 +1,7 @@
 // The renderer: one sun, real shadows, a grey sensor. WebGL2, no libraries.
 import { town, movers, capsule, STRIDE, BOUNDS, M, STAGE, STREET, LAMPS } from './world.js';
 import { agents, audience, body, pose, me } from './life.js';
+import { people, load, stage } from './people.js';
 
 /* ---- matrices ---- */
 const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
@@ -8,6 +9,7 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a
 const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], nrm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 const look = (e, t, up = [0, 1, 0]) => { const z = nrm(sub(e, t)), x = nrm(crs(up, z)), y = crs(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]); };
 const ortho = (l, r, b, t, n, f) => new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]);
+const PHONE = [.09, .035, 0];                                  // where the phone sits in the hand: along the fingers, off the palm
 const SUN = nrm([-.66, .4, .5]);
 
 /* ---- shaders ---- */
@@ -43,12 +45,26 @@ void main() {
   vP = mix(i0.xyz, i1.xyz, h) + (q + d * e) * r; vN = q + d * e; vT = vec4(0.); vM = 14.; vK = vec2(i2.x, i2.y + uGlow);
   gl_Position = uVP * vec4(vP, 1.);
 }`;
+// rigged people: up to four joints per point, matrices read from a texture with one row per person
+const VS_SKIN = HEAD + `
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV; layout(location=3) in vec4 aJ; layout(location=4) in vec4 aW; layout(location=5) in vec4 aC;
+layout(location=6) in vec4 iA; layout(location=7) in vec4 iB;          // x y z yaw, size row tint highlight
+uniform mat4 uVP; uniform highp sampler2D uBones;
+out vec3 vP; out vec3 vN; out vec4 vT; flat out float vM; out vec2 vK; invariant gl_Position;
+void main() {
+  vec4 r0 = vec4(0.), r1 = r0, r2 = r0; int row = int(iB.y + .5);
+  for (int i = 0; i < 4; i++) { if (aW[i] <= 0.) continue; int j = int(aJ[i] + .5) * 3; r0 += texelFetch(uBones, ivec2(j, row), 0) * aW[i]; r1 += texelFetch(uBones, ivec2(j + 1, row), 0) * aW[i]; r2 += texelFetch(uBones, ivec2(j + 2, row), 0) * aW[i]; }
+  vec4 q = vec4(aP, 1.); vec3 p = vec3(dot(r0, q), dot(r1, q), dot(r2, q)) * iB.x, n = vec3(dot(r0.xyz, aN), dot(r1.xyz, aN), dot(r2.xyz, aN));
+  float c = cos(iA.w), s = sin(iA.w); vP = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz; vN = normalize(vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c));
+  vT = vec4(aUV, aC.r, p.y); vM = 16.; vK = vec2(iB.z, iB.w); gl_Position = uVP * vec4(vP, 1.);
+}`;
+const FS_CUT = HEAD + `in vec4 vT; uniform sampler2D uBase; out vec4 o; void main() { if (texture(uBase, vT.xy).a < .5) discard; o = vec4(1.); }`;
 const FS_NONE = HEAD + `out vec4 o; void main() { o = vec4(1.); }`;
 
-const fragment = (fig) => HEAD + `
+const fragment = (fig, skin) => HEAD + `
 ${fig ? 'in vec3 vQ; vec3 vP; vec3 vN; vec4 vT; float vM; vec2 vK;' : 'in vec3 vP; in vec3 vN; in vec4 vT; flat in float vM; in vec2 vK;'}
 uniform vec3 uEye, uSun; uniform mat4 uSM, uDM; uniform float uT; uniform vec4 uScan; uniform vec3 uDof; uniform vec4 uTopBox;
-uniform vec4 uCars[12]; uniform float uBeam;
+uniform vec4 uCars[12]; uniform float uBeam; ${skin ? 'uniform sampler2D uBase, uNormal; uniform float uHair;' : ''}
 uniform sampler2DShadow uShS, uShD; uniform sampler2D uTop, uNoise, uScreen;
 layout(location=0) out vec4 o;
 float sat(float x) { return clamp(x, 0., 1.); }
@@ -145,14 +161,20 @@ void main() {
   } else if (m == 13.) { wrap = .3; if (vP.y < 4.2 && vP.x > 38. && vP.z > -10. && vP.z < 0.) emit = .34; }
   else if (m == 14.) { wrap = .18; alb *= .93 + .14 * texture(uNoise, vec2(vP.y * .5, vP.y * .27)).r; }
 
+  ${skin ? `{                                                  // skin, cloth and hair from the photographs on the model
+    vec4 b = texture(uBase, vT.xy); if (uHair > .5 && b.a < .45) discard; bool face = vT.x > .6667 && vT.y < .5;
+    vec3 e1 = dFdx(vP), e2 = dFdy(vP); vec2 d1 = dFdx(vT.xy) * vec2(1.5, -1.), d2 = dFdy(vT.xy) * vec2(1.5, -1.); vec3 t = e1 * d2.y - e2 * d1.y, bt = e2 * d1.x - e1 * d2.x; float inv = inversesqrt(max(max(dot(t, t), dot(bt, bt)), 1e-20)) * sign(d1.x * d2.y - d1.y * d2.x);
+    vec2 nm = (texture(uNormal, vT.xy).rg * 2. - 1.) * 1.15; if (uHair < .5) N = normalize(N * sqrt(max(.05, 1. - dot(nm, nm))) + (t * nm.x + bt * nm.y) * inv);
+    alb = .02 + 1.3 * b.r * b.r * (face ? mix(1., vK.x, .25) : vK.x); wrap = face ? .3 : .12; spec = face ? .1 : .035;
+  }` : ''}
   // open sky above each point, from the blurred height map
   vec3 ho = vP + G * .5; vec4 hq = top(ho.xz); float ao = 1. - .8 * sat(sat((hq.g - vP.y) / 2.2) * .4 + sat((hq.b - vP.y) / 7.) * .5 + sat((hq.a - vP.y) / 16.) * .5);
-  if (m == 14. || m == 12.) ao *= mix(.55, 1., sat((vP.y - .05) * 1.1)); ${fig ? 'ao *= vT.y;' : ''}
+  if (m == 14. || m == 12.) ao *= mix(.55, 1., sat((vP.y - .05) * 1.1)); ${fig ? 'ao *= vT.y;' : skin ? 'ao *= mix(.55, 1., sat(vT.w * 1.1)) * vT.z;' : ''}
   float ndl = dot(N, uSun), sh = 0.;
-  if (ndl > -wrap) { vec3 p = vP + G * (.05 + .1 * (1. - sat(ndl))); sh = min(shade(uShS, uSM, p, 1. / 4096.), shade(uShD, uDM, vP + G * ${fig ? '.03 + uSun * .1' : '.025'}, 1. / 2048.)); }
+  if (ndl > -wrap) { vec3 p = vP + G * (.05 + .1 * (1. - sat(ndl))); sh = min(shade(uShS, uSM, p, 1. / 4096.), shade(uShD, uDM, vP + G * ${fig ? '.03 + uSun * .1' : skin ? '.02 + uSun * .03' : '.025'}, 1. / 2048.)); }
   float sun = sat((ndl + wrap) / (1. + wrap)) * sh, sky = (.62 + .38 * N.y) * ao, bounce = .13 * sat(-N.y * .6 + .5) * ao;
   float L = alb * (sun * .42 + sky * .2 + bounce * .2 + lights(vP, N) * (.35 + .65 * ao));
-  ${fig ? 'float rim = pow(1. - sat(dot(N, V)), 2.6); L += (alb * .5 + .07) * rim * ao * (.35 + .9 * sat(-N.z * .8 + .3) + .5 * sat(N.y)) * 1.5;' : ''}
+  ${fig || skin ? 'float rim = pow(1. - sat(dot(N, V)), 2.6)' + (skin ? ' * (1. - uHair)' : '') + '; L += (alb * .5 + .07) * rim * ao * (.35 + .9 * sat(-N.z * .8 + .3) + .5 * sat(N.y)) * 1.5;' : ''}
   vec3 H = normalize(uSun + V); float fr = pow(1. - sat(dot(N, V)), 5.);
   if (spec > 0.) L += spec * (pow(sat(dot(N, H)), 60.) * .8 * sh + (.03 + .34 * fr) * sat(reflect(-V, N).y * .8 + .25) * ao);
   if (m == 12. && dist < 90.) L += mirror(vP, reflect(-V, N), .16) * (.045 + .7 * fr) * (spec * 2.) * ao;
@@ -305,7 +327,7 @@ export function camera(canvas, accent) {
     jobs.push(() => { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(s.map((x) => gl.getShaderInfoLog(x)).join('\n') + gl.getProgramInfoLog(p)); });
     return o;
   };
-  const P = { mesh: program(VS_MESH, fragment(false)), body: program(VS_BODY, fragment(false)), fig: program(VS_FIG, fragment(true)), meshD: program(VS_MESH, FS_NONE), bodyD: program(VS_BODY, FS_NONE), top: program(VS_FULL, FS_TOP), post: program(VS_FULL, FS_POST), glow: program(VS_FULL, FS_GLOW), sky: program(VS_FULL, FS_SKY) };
+  const P = { mesh: program(VS_MESH, fragment(false)), body: program(VS_BODY, fragment(false)), fig: program(VS_FIG, fragment(true)), skin: program(VS_SKIN, fragment(false, true)), skinD: program(VS_SKIN, FS_NONE), hairD: program(VS_SKIN, FS_CUT), meshD: program(VS_MESH, FS_NONE), bodyD: program(VS_BODY, FS_NONE), top: program(VS_FULL, FS_TOP), post: program(VS_FULL, FS_POST), glow: program(VS_FULL, FS_GLOW), sky: program(VS_FULL, FS_SKY) };
   let cur; const use = (q) => { cur = q; gl.useProgram(q.p); };
   const L = (n) => cur.loc[n] ?? (cur.loc[n] = gl.getUniformLocation(cur.p, n));
   const f = (n, ...v) => gl[`uniform${v.length}f`](L(n), ...v), mat = (n, m) => gl.uniformMatrix4fv(L(n), false, m), unit = (n, i) => gl.uniform1i(L(n), i);
@@ -316,12 +338,32 @@ export function camera(canvas, accent) {
   const mesh = (data) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); buffer(data); layout(); return { vao, n: data.length / STRIDE, solid: data.solid }; };
   const world = mesh(town()), parts = {};
   for (const [k, d] of Object.entries(movers())) { const o = mesh(d); o.inst = buffer(new Float32Array(8 * 24), gl.DYNAMIC_DRAW); attr(4, 4, 8, 0, 1); attr(5, 4, 8, 4, 1); o.count = 0; parts[k] = o; }
-  const cap = capsule(), capB = buffer(cap), people = (size, usage) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, capB); attr(0, 3, 3, 0); const inst = buffer(new Float32Array(size), usage); attr(1, 4, 10, 0, 1); attr(2, 4, 10, 4, 1); attr(3, 2, 10, 8, 1); return { vao, inst, n: cap.length / 3, count: 0 }; };
+  const cap = capsule(), capB = buffer(cap), flock = (size, usage) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, capB); attr(0, 3, 3, 0); const inst = buffer(new Float32Array(size), usage); attr(1, 4, 10, 0, 1); attr(2, 4, 10, 4, 1); attr(3, 2, 10, 8, 1); return { vao, inst, n: cap.length / 3, count: 0 }; };
   const crowdData = []; for (const p of audience) body(p, crowdData);
-  const crowd = people(crowdData.length, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, crowd.inst); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(crowdData), gl.STATIC_DRAW); crowd.count = crowdData.length / 10;
-  const walkers = people(200 * 24 * 10, gl.DYNAMIC_DRAW), full = gl.createVertexArray(); gl.bindVertexArray(full); buffer(new Float32Array([-1, -1, 3, -1, -1, 3])); attr(0, 2, 2, 0);
+  const crowd = flock(crowdData.length, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, crowd.inst); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(crowdData), gl.STATIC_DRAW); crowd.count = crowdData.length / 10;
+  const walkers = flock(200 * 24 * 10, gl.DYNAMIC_DRAW), full = gl.createVertexArray(); gl.bindVertexArray(full); buffer(new Float32Array([-1, -1, 3, -1, -1, 3])); attr(0, 2, 2, 0);
 
   const cube = gl.createVertexArray(); gl.bindVertexArray(cube); buffer(new Float32Array([[0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0], [0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1], [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0], [1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1], [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], [0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0]].flatMap((q) => [0, 1, 2, 0, 2, 3].flatMap((i) => q.slice(i * 3, i * 3 + 3))))); attr(0, 3, 3, 0);
+
+  // rigged people: joint rows, and one instanced draw per body and level of detail
+  let cast = null, bonesT, propV; const instData = (b, a) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.DYNAMIC_DRAW); };
+  const ready = () => {
+    if (bonesT) return; bonesT = tex(10, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, people.N * 3, 128);
+    const v = [], box = [[.0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]], K = PHONE, p = Array.from({ length: 8 }, (_, i) => [K[0] + ((i + 1) % 4 < 2 ? -1 : 1) * .073, K[1] + (i < 4 ? -.0045 : .0045), K[2] + (i % 4 < 2 ? -1 : 1) * .036]);
+    for (const f of box) { const a = p[f[0]], n = nrm(crs(sub(p[f[1]], a), sub(p[f[3]], a))); for (const i of [0, 1, 2, 0, 2, 3]) v.push(...p[f[i]], ...n); }
+    propV = gl.createVertexArray(); gl.bindVertexArray(propV); buffer(new Float32Array(v)); attr(0, 3, 6, 0); attr(1, 3, 6, 3); propV.inst = buffer(new Float32Array(8), gl.DYNAMIC_DRAW); attr(6, 4, 8, 0, 1); attr(7, 4, 8, 4, 1); gl.bindVertexArray(null);
+    blank = tex(9); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([40, 40, 40, 255])); flatN = tex(9); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 255, 255]));
+  }; let blank, flatN;
+  const bind = (u, t) => { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const uploadCast = () => { bind(10, bonesT); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, people.N * 3, cast.used, gl.RGBA, gl.FLOAT, cast.rows); for (const k in people.bodies) { const b = people.bodies[k]; b.list.forEach((l, i) => { if (l.length) instData(b.inst[i], l); }); } if (cast.prop) instData(propV.inst, cast.prop); };
+  // coarser: how many levels to step down, for shadows
+  const drawCast = (color, coarser = 0) => {
+    for (const hair of [false, true]) {
+      if (!color) { use(hair ? P.hairD : P.skinD); mat('uVP', dynM); if (hair) unit('uBase', 11); } else f('uHair', hair ? 1 : 0); unit('uBones', 10);
+      for (const k in people.bodies) { const b = people.bodies[k]; b.list.forEach((l, i) => { if (!l.length) return; for (const p of b.lod[i]) if (p.hair === hair) { if (color || hair) { bind(11, b.base); if (color) bind(12, b.normal); } gl.bindVertexArray(p.vao); gl.drawElementsInstanced(gl.TRIANGLES, p.n, p.type, p.off, l.length / 8); } }); }
+      if (!hair && cast.prop) { if (color) { bind(11, blank); bind(12, flatN); } gl.bindVertexArray(propV); gl.vertexAttrib4f(2, .1, .1, 0, 0); gl.vertexAttrib4f(3, 0, 0, 0, 0); gl.vertexAttrib4f(4, 1, 0, 0, 0); gl.vertexAttrib4f(5, 1, 1, 1, 1); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, 1); }
+    }
+  };
 
   /* textures */
   const tex = (u, filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter === gl.NEAREST ? filter : gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
@@ -334,7 +376,7 @@ export function camera(canvas, accent) {
 
   const drawWorld = (n = world.n) => { gl.bindVertexArray(world.vao); f('uInst', 0); f('uFlap', 0); gl.vertexAttrib4f(4, 0, 0, 0, 0); gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, n); };
   const drawParts = () => { f('uInst', 1); for (const k in parts) { const p = parts[k]; if (!p.count) continue; f('uFlap', k === 'gull' ? 1 : 0); gl.bindVertexArray(p.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, p.n, p.count); } };
-  const drawPeople = (glow, all) => { for (const p of [walkers, crowd]) { f('uGlow', p === crowd ? glow : 0); gl.bindVertexArray(p.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, p.n, all && p.all || p.count); } };
+  const drawPeople = (glow, all) => { for (const p of cast?.crowd ? [walkers] : [walkers, crowd]) { f('uGlow', p === crowd ? glow : 0); gl.bindVertexArray(p.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, p.n, all && p.all || p.count); } };
 
   /* baked once: sun shadows of everything that stands still, and the height map */
   const sunView = look(SUN.map((v) => v * 200), [0, 0, 0]);
@@ -391,19 +433,19 @@ export function camera(canvas, accent) {
     const buf = [];
     for (const a of agents) {
       const h = glow(a);
-      if (a.kind === 'person') { if (!near.includes(a)) body(a, buf, h); continue; }
+      if (a.kind === 'person') { if (!cast?.drawn.has(a) && !near.includes(a)) body(a, buf, h); continue; }
       groups[a.kind].push(a.x, a.y || 0, a.z, a.yaw, a.tone ?? .5, h, a.phase || 0, a.lane === undefined ? 0 : -a.x * a.dir / (a.kind === 'bus' ? .48 : .34) % 6.28319);
     }
     const solo = buf.length / 10; for (const a of near) body(a, buf, 0);   // drawn into shadows only
     groups.car.forEach((v, i) => { if (i % 8 === 1) groups.car[i] = -.12; }); for (const k of ['van', 'bus']) groups[k].forEach((v, i) => { if (i % 8 === 1) groups[k][i] = -.12; });
-    groups.laptop.push(me.x + Math.cos(me.yaw) * .43, .235, me.z - Math.sin(me.yaw) * .43, me.yaw, .5, glow(me), 0, 0);
+    const lap = cast?.drawn.has(me) ? [.375, .345] : [.43, .235]; groups.laptop.push(me.x + Math.cos(me.yaw) * lap[0], lap[1], me.z - Math.sin(me.yaw) * lap[0], me.yaw, .5, glow(me), 0, 0);
     for (const k in parts) { const g = groups[k]; parts[k].count = g.length / 8; if (g.length) { gl.bindBuffer(gl.ARRAY_BUFFER, parts[k].inst); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(g)); } }
     gl.bindBuffer(gl.ARRAY_BUFFER, walkers.inst); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(buf)); walkers.count = solo; walkers.all = buf.length / 10;
   };
 
   const api = {
     gl, resize, size: () => [W, Hh],
-    ready: () => { for (const j of jobs) j(); },
+    ready: () => { for (const j of jobs) j(); }, people, load: () => load(gl),
     screen(source) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, screenT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D); },
     // view: eye, target, fov, shift (where on screen the target sits), blur, scan [x, z, radius, width]
     matrix(v) {
@@ -414,21 +456,22 @@ export function camera(canvas, accent) {
     draw(v) {
       if (!baked) bake();
       const far = (a) => Math.hypot(a.x - v.eye[0], (a.y || 0) + 1 - v.eye[1], a.z - v.eye[2]);
-      near = v.dist > 34 ? [] : agents.filter((a) => a.kind === 'person' && far(a) < (a.fine ? 26 : 8)).sort((a, b) => far(a) - far(b)).slice(0, v.most ?? 5);
+      cast = people.ready && v.dist < 75 ? (ready(), stage(v, v.glow)) : null; if (cast) uploadCast();
+      near = v.dist > 34 ? [] : agents.filter((a) => a.kind === 'person' && !cast?.drawn.has(a) && far(a) < (a.fine ? 26 : 8)).sort((a, b) => far(a) - far(b)).slice(0, v.most ?? 5);
       upload(v.glow); const VP = v.vp;
       // shadows of moving things, fitted tightly around what the camera looks at
       const r = Math.min(120, v.dist * .95), t = v.target; dynM = v.dist > 90 ? sunM : fit(corners(t[0] - r, t[0] + r, -2, Math.min(24, 3 + r), t[2] - r, t[2] + r * .8));
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.4, 2);
       gl.bindFramebuffer(gl.FRAMEBUFFER, shD.b); gl.viewport(0, 0, DS, DS); gl.clear(gl.DEPTH_BUFFER_BIT);
-      use(P.meshD); mat('uVP', dynM); drawParts(); use(P.bodyD); mat('uVP', dynM); drawPeople(0, true); gl.disable(gl.POLYGON_OFFSET_FILL);
+      use(P.meshD); mat('uVP', dynM); drawParts(); use(P.bodyD); mat('uVP', dynM); drawPeople(0, true); if (cast) drawCast(false); gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, ms.b); gl.viewport(0, 0, W, Hh); gl.clearColor(.1, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       // depth first, so that every pixel is only lit once
       gl.colorMask(false, false, false, false); use(P.meshD); mat('uVP', VP); drawParts(); drawWorld(world.solid); gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL);
       const B = BOUNDS, beams = new Float32Array(48).fill(999); let bi = 0; for (const a of agents) if (a.lane !== undefined) { beams[bi++] = a.x + a.dir * a.len / 2; beams[bi++] = a.z; beams[bi++] = a.dir; beams[bi++] = 0; }
-      for (const q of near.length ? [P.fig, P.body, P.mesh] : [P.body, P.mesh]) {
+      for (const q of [near.length && P.fig, cast && P.skin, P.body, P.mesh].filter(Boolean)) {
         use(q); mat('uVP', VP); mat('uSM', sunM); mat('uDM', dynM); f('uEye', ...v.eye); f('uSun', ...SUN); f('uT', v.time); f('uBeam', v.beam ?? 1); gl.uniform4fv(L('uCars[0]'), beams); f('uScan', ...v.scan); f('uDof', v.blur, v.dist, v.expose); f('uTopBox', B.x0, B.z0, 1 / (B.x1 - B.x0), 1 / (B.z1 - B.z0));
         unit('uShS', 0); unit('uShD', 1); unit('uTop', 2); unit('uNoise', 3); unit('uScreen', 4);
-        if (q === P.body) drawPeople(v.crowd); else if (q === P.fig) figures(v); else { drawParts(); drawWorld(); }
+        if (q === P.body) drawPeople(v.crowd); else if (q === P.fig) figures(v); else if (q === P.skin) { unit('uBase', 11); unit('uNormal', 12); drawCast(true); } else { drawParts(); drawWorld(); }
       }
       const z = nrm(sub(v.eye, v.target)), x = nrm(crs([0, 1, 0], z)), y = crs(z, x), th = Math.tan(v.fov / 2), aw = th * W / Hh;
       use(P.sky); gl.uniformMatrix3fv(L('uRay'), false, [...x.map((k) => k * aw), ...y.map((k) => k * th), ...x.map((k, i) => -k * aw * v.shift[0] - y[i] * th * v.shift[1] - z[i])]); f('uSun', ...SUN); f('uDof', v.blur, 0, v.expose); unit('uNoise', 3); gl.bindVertexArray(full); gl.drawArrays(gl.TRIANGLES, 0, 3);
