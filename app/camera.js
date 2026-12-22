@@ -65,7 +65,7 @@ const FS_NONE = HEAD + `out vec4 o; void main() { o = vec4(1.); }`;
 const fragment = (fig, skin, mir) => HEAD + `
 ${fig ? 'in vec3 vQ; vec3 vP; vec3 vN; vec4 vT; float vM; vec2 vK;' : 'in vec3 vP; in vec3 vN; in vec4 vT; flat in float vM; in vec2 vK;'}
 uniform vec3 uEye, uSun; uniform mat4 uSM, uDM; uniform float uT; uniform vec4 uScan; uniform vec3 uDof; uniform vec4 uTopBox;
-uniform vec4 uCars[12]; uniform float uBeam; uniform vec4 uFeet[16]; uniform int uFeetN; ${skin ? 'uniform sampler2D uBase, uNormal; uniform float uHair;' : ''}
+uniform vec4 uCars[12]; uniform float uBeam, uNear, uEnvK; uniform sampler2D uEnv; uniform vec4 uFeet[16]; uniform int uFeetN; ${skin ? 'uniform sampler2D uBase, uNormal; uniform float uHair;' : ''}
 uniform sampler2DShadow uShS, uShD; uniform sampler2D uTop, uNoise, uScreen; ${fig || skin || mir ? '' : 'uniform sampler2D uWet; uniform vec4 uRef; uniform mat4 uVP;'}
 layout(location=0) out vec4 o;
 float sat(float x) { return clamp(x, 0., 1.); }
@@ -81,6 +81,11 @@ float shade(sampler2DShadow s, mat4 m, vec3 p, float px) {
 vec4 top(vec2 p) { return texture(uTop, (p - uTopBox.xy) * uTopBox.zw); }
 // one small warm light: falls off with distance, shines mostly downwards
 float bulb(vec3 at, vec3 p, vec3 n, float power, float down) { vec3 d = at - p; float q = dot(d, d) + .3; d /= sqrt(q); return power / q * sat(dot(n, d) * .85 + .15) * mix(1., smoothstep(.05, .75, d.y), down); }
+// soft light from all sides, and what shiny things mirror: both measured from one photographed evening on a quay
+float around(vec3 n) { return max(.08, .639 - .307 * n.x + .426 * n.y + .228 * n.z - .164 * n.x * n.y + .127 * n.y * n.z - .016 * (3. * n.z * n.z - 1.) - .193 * n.x * n.z + .098 * (n.x * n.x - n.y * n.y)); }
+float evening(vec3 r, float lod) { float t = textureLod(uEnv, vec2(atan(r.x, r.z) * .15915 + .5, .5 - asin(clamp(r.y, -1., 1.)) * .31831), lod).r; t = min(t * t, .97); return t / (1. - t); }
+// a long lit strip along the street, from height a to b in the facades: the exact light it casts on a surface
+float strip(vec3 p, vec3 n, float a, float b) { float d = max(.05, p.z + 26.); vec2 u = vec2(-d, a - p.y), v = vec2(-d, b - p.y); u /= length(u); v /= length(v); vec2 k = vec2(-(v.y - u.y), v.x - u.x); return max(0., dot(n.zy, k) * .8 + length(k) * .2) * (.5 - atan((p.x - 20.) / (d + .5)) * .31831); }
 float lights(vec3 p, vec3 n) {
   float L = 0.;
   if (p.z > -44. && p.z < 6. && p.y < 9.) for (int i = -1; i < 2; i++) {
@@ -88,9 +93,10 @@ float lights(vec3 p, vec3 n) {
     L += bulb(vec3(${LAMPS.x}. + a * ${LAMPS.gap}., 6.6, -14.1), p, n, 52., 1.) + bulb(vec3(${LAMPS.x}. + b * ${LAMPS.gap}., 6.6, -21.2), p, n, 46., 1.);
   }
   if (p.x > 38. && p.x < 82. && p.z > -14. && p.y < 4.2) { float k = clamp(floor((p.x - 44.) / 6.4 + .5), 0., 5.); L += bulb(vec3(44. + k * 6.4, 2.35, -5.4), p, n, 3.6, 0.); }
-  if (p.x < 20. && p.z > -26.1 && p.z < -12.) L += .42 * exp((-26. - p.z) * .42) * exp(-max(0., p.y - 2.) * 1.2) * (.6 + .4 * sin(p.x * .77));     // shop windows spill onto the pavement
+  if (p.z > -26.1 && uNear > 0.) L += uNear * (strip(p, n, .55, 2.4) * ${skin ? '15.' : '5.'} + strip(p, n, 3.6, 8.) * ${skin ? '2.2' : '.7'});
+  if (p.x < 20. && p.z > -26.1 && p.z < -12.) L += (1. - uNear) * .42 * exp((-26. - p.z) * .42) * exp(-max(0., p.y - 2.) * 1.2) * (.6 + .4 * sin(p.x * .77));     // shop windows spill onto the pavement
   vec3 s = vec3(${STAGE.x}., ${(STAGE.y + STAGE.h / 2).toFixed(2)}, ${STAGE.z}.) - p; float q = dot(s, s);                                                  // the big screen lights the square
-  if (s.z < 0. && q < 5000.) { float l = sqrt(q); s /= l; L += uBeam * 95. / (q + 60.) * sat(dot(n, s) * .8 + .2) * sat(-s.z * 1.3); }
+  if (s.z < 0. && q < 5000.) { float l = sqrt(q); s /= l; L += uBeam * (1. + 3. * uNear) * 95. / (q + 60.) * sat(dot(n, s) * .8 + .2) * sat(-s.z * 1.3); }
   if (p.z < -11. && p.z > -25. && p.y < 3.) for (int i = 0; i < 12; i++) { vec4 c = uCars[i]; float d = (p.x - c.x) * c.z; if (d > .0 && d < 26.) { float w = (p.z - c.y) / (.9 + d * .17); L += 1.5 * exp(-w * w * 1.6) * exp(-d * .13) * smoothstep(0., 1.8, d) * smoothstep(1.9, .5, p.y) * (.35 + .65 * sat(-n.x * c.z)); } }
   return L;
 }
@@ -183,7 +189,7 @@ void main() {
     vec4 b = texture(uBase, vT.xy); if (uHair > .5 && b.a < .45) discard; bool face = vT.x > .6667 && vT.y < .5;
     vec3 e1 = dFdx(vP), e2 = dFdy(vP); vec2 d1 = dFdx(vT.xy) * vec2(1.5, -1.), d2 = dFdy(vT.xy) * vec2(1.5, -1.); vec3 t = e1 * d2.y - e2 * d1.y, bt = e2 * d1.x - e1 * d2.x; float inv = inversesqrt(max(max(dot(t, t), dot(bt, bt)), 1e-20)) * sign(d1.x * d2.y - d1.y * d2.x);
     vec2 nm = (texture(uNormal, vT.xy).rg * 2. - 1.) * 1.15; if (uHair < .5) N = normalize(N * sqrt(max(.05, 1. - dot(nm, nm))) + (t * nm.x + bt * nm.y) * inv);
-    alb = .02 + 1.3 * b.r * b.r * (face ? mix(1., vK.x, .25) : vK.x); wrap = face ? .3 : .12; spec = face ? .1 : .035;
+    alb = .025 + 1.5 * b.r * b.r * (face ? mix(1., vK.x, .25) : vK.x); wrap = face ? .3 : .12; spec = face ? .1 : .035;
   }` : ''}
   // open sky above each point, from the blurred height map
   vec3 ho = vP + G * .5; vec4 hq = top(ho.xz); float ao = 1. - .8 * sat(sat((hq.g - vP.y) / 2.2) * .4 + sat((hq.b - vP.y) / 7.) * .5 + sat((hq.a - vP.y) / 16.) * .5);
@@ -191,13 +197,13 @@ void main() {
   float con = ${mir ? '1.' : 'm == 0. || m == 1. || m == 5. ? contact(vP) : 1.'}; ao *= con;
   float ndl = dot(N, uSun), sh = 0.;
   if (ndl > -wrap) { vec3 p = vP + G * (.05 + .1 * (1. - sat(ndl))); sh = min(shade(uShS, uSM, p, 1. / 4096.), shade(uShD, uDM, vP + G * ${fig ? '.03 + uSun * .1' : skin ? '.02 + uSun * .03' : '.025'}, 1. / 2048.)); }
-  float sun = sat((ndl + wrap) / (1. + wrap)) * sh, sky = (.62 + .38 * N.y) * ao, bounce = .13 * sat(-N.y * .6 + .5) * ao;
+  float sun = sat((ndl + wrap) / (1. + wrap)) * sh, sky = mix(.62 + .38 * N.y, around(N) * ${skin ? '2.1' : '1.25'}, uNear) * ao, bounce = .13 * sat(-N.y * .6 + .5) * ao;
   float L = alb * (sun * .42 + sky * .2 + bounce * .2 + lights(vP, N) * (.35 + .65 * ao));
   ${fig || skin ? 'float rim = pow(1. - sat(dot(N, V)), 2.6)' + (skin ? ' * (1. - uHair)' : '') + '; L += (alb * .5 + .07) * rim * ao * (.35 + .9 * sat(-N.z * .8 + .3) + .5 * sat(N.y)) * 1.5;' : ''}
   vec3 H = normalize(uSun + V); float fr = pow(1. - sat(dot(N, V)), 5.);
   if (spec > 0.) L += spec * (pow(sat(dot(N, H)), 60.) * .8 * sh + (.03 + .34 * fr) * sat(reflect(-V, N).y * .8 + .25) * ao);
-  if (m == 12. && dist < 90.) L += (mirror(vP, reflect(-V, N), .16) + streaks(vP, reflect(-V, N))) * (.045 + .7 * fr) * (spec * 2.) * ao;
-  if (glass > 0.) { vec3 r = reflect(-V, N); float s = mix(.1, .85, smoothstep(-.12, .45, r.y)); L = mix(L, L * .5 + (.06 + .94 * fr) * s * .42, glass); }
+  if (m == 12. && dist < 90.) { vec3 r = reflect(-V, N); float a = mirror(vP, r, .16), b = r.y > 0. ? evening(r, 1.5) * .34 : .05; L *= mix(1., mix(.5, .85, sat(N.y * .8 + .2)), uEnvK * (1. - glass)); L += (mix(a, r.z < 0. && r.y < .35 ? max(a, b * .6) : b, uEnvK) + streaks(vP, r)) * mix(.045 + .7 * fr, .09 + .8 * fr, uEnvK) * (spec * 2.) * ao; }
+  if (glass > 0.) { vec3 r = reflect(-V, N); float s = mix(.1, .85, smoothstep(-.12, .45, r.y)); s = mix(s * .42, evening(r, .5) * .3, uEnvK * smoothstep(-.1, .1, r.y)); L = mix(L, L * .5 + (.06 + .94 * fr) * s, glass); }
 ${mir ? '' : `  if (m == 7.) {                                             // water: small waves, and a short march to find what it mirrors
     float far = smoothstep(260., 30., dist); vec2 w = vP.xz;
     vec2 a = texture(uNoise, w * .035 + vec2(uT * .006, uT * .003)).rg + texture(uNoise, w * vec2(.09, .13) - vec2(uT * .009, -uT * .005)).gb - 1., b = texture(uNoise, w * vec2(.3, .42) + vec2(-uT * .02, uT * .016)).rg - .5;
@@ -486,6 +492,9 @@ export function camera(canvas, accent) {
     use(P.half); lens(v); unit('uC', 15); f('uFoc', v.dist, v.blur); f('uPx', 1 / W, 1 / Hh); onto(a); gl.drawArrays(gl.TRIANGLES, 0, 3);
     use(P.bokeh); unit('uC', 16); f('uPx', 1 / w, 1 / h); f('uR', Hh * .0075); onto(b); gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  // the evening sky as a small picture, for things that shine
+  let envK = 0; tex(19); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([90, 90, 90, 255]));
+  const evening = async () => { const q = await fetch(new URL('../assets/sky.webp', import.meta.url)); if (!q.ok) return; const img = await createImageBitmap(await q.blob()), t = tex(9, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); bind(19, t); envK = 1; };
   // the street upside down, small, with height above the ground in the fourth channel
   const DIV = phone ? 4 : 3, clamp01 = (x) => Math.min(1, Math.max(0, x)); let wetT = null;
   const reflect = (VP, eye, light, sky) => {
@@ -532,7 +541,7 @@ export function camera(canvas, accent) {
 
   const api = {
     gl, resize, size: () => [W, Hh],
-    ready: () => { for (const j of jobs) j(); }, people, load: () => { later(); return load(gl); },
+    ready: () => { for (const j of jobs) j(); }, people, load: () => { later(); evening().catch(() => {}); return load(gl); },
     screen(source) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, screenT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); gl.generateMipmap(gl.TEXTURE_2D); },
     // view: eye, target, fov, shift (where on screen the target sits), blur, scan [x, z, radius, width]
     matrix(v) {
@@ -554,7 +563,7 @@ export function camera(canvas, accent) {
       const B = BOUNDS, beams = new Float32Array(48).fill(999); let bi = 0; for (const a of agents) if (a.lane !== undefined) { beams[bi++] = a.x + a.dir * a.len / 2; beams[bi++] = a.z; beams[bi++] = a.dir; beams[bi++] = a.len / 2; }
       const prints = new Float32Array(64); (cast?.prints || []).forEach((q, i) => prints.set(q.slice(1), i * 4));
       const light = (q, VP, eye) => {
-        use(q); mat('uVP', VP); mat('uSM', sunM); mat('uDM', dynM); f('uEye', ...eye); f('uSun', ...SUN); f('uT', v.time); f('uBeam', v.beam ?? 1); gl.uniform4fv(L('uCars[0]'), beams); gl.uniform4fv(L('uFeet[0]'), prints); gl.uniform1i(L('uFeetN'), cast?.prints.length || 0); f('uScan', ...v.scan); f('uDof', v.blur, v.dist, v.expose); f('uTopBox', B.x0, B.z0, 1 / (B.x1 - B.x0), 1 / (B.z1 - B.z0));
+        use(q); mat('uVP', VP); mat('uSM', sunM); mat('uDM', dynM); f('uEye', ...eye); f('uSun', ...SUN); f('uT', v.time); f('uBeam', v.beam ?? 1); f('uNear', wetK); f('uEnvK', envK); unit('uEnv', 19); gl.uniform4fv(L('uCars[0]'), beams); gl.uniform4fv(L('uFeet[0]'), prints); gl.uniform1i(L('uFeetN'), cast?.prints.length || 0); f('uScan', ...v.scan); f('uDof', v.blur, v.dist, v.expose); f('uTopBox', B.x0, B.z0, 1 / (B.x1 - B.x0), 1 / (B.z1 - B.z0));
         unit('uShS', 0); unit('uShD', 1); unit('uTop', 2); unit('uNoise', 3); unit('uScreen', 4); if (q === P.skin || q === P.skinR) { unit('uBase', 11); unit('uNormal', 12); }
       };
       const z = nrm(sub(v.eye, v.target)), x = nrm(crs([0, 1, 0], z)), y = crs(z, x), th = Math.tan(v.fov / 2), aw = th * W / Hh;
