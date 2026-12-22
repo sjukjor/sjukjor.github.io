@@ -56,7 +56,7 @@ function start() {
     const c = Math.cos(view.pitch), T = view.target; view.eye = [T[0] + view.dist * Math.sin(view.yaw) * c, Math.max(.35, T[1] + view.dist * Math.sin(view.pitch)), T[2] + view.dist * Math.cos(view.yaw) * c];
     view.fov = narrow ? .62 : .5; view.expose = mix(1.05, 1.5, clamp((Math.log(view.dist) - 2) / 3, 0, 1)); view.vp = cam.matrix(view);
   };
-  const project = (x, y, z) => { const m = view.vp, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return w < .1 ? null : [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * .5 + .5) * W, (.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * .5) * H]; };
+  const project = (x, y, z) => { const m = view.vp; if (!m) return null; const w = m[3] * x + m[7] * y + m[11] * z + m[15]; return w < .1 ? null : [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * .5 + .5) * W, (.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * .5) * H]; };
   const box = (a) => {
     const y = a.y || 0;
     if (a.kind === 'person') { const lo = project(a.x, y, a.z), hi = project(a.x, y + (a.pose === 'sit' ? 1 : a.h + .06), a.z); if (!lo || !hi) return null; const h = lo[1] - hi[1], w = Math.max(h * .5, 6), cx = (lo[0] + hi[0]) / 2; return [cx - w / 2, hi[1] - h * .06, w, h * 1.14]; }

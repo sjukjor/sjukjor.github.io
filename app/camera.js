@@ -10,6 +10,7 @@ const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0
 const look = (e, t, up = [0, 1, 0]) => { const z = nrm(sub(e, t)), x = nrm(crs(up, z)), y = crs(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]); };
 const ortho = (l, r, b, t, n, f) => new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]);
 const PHONE = [.09, .035, 0];                                  // where the phone sits in the hand: along the fingers, off the palm
+const phone = Math.min(screen.width, screen.height) < 600, TAPS = phone ? 26 : 44, RAYS = phone ? 8 : 12;      // phones take fewer samples
 const SUN = nrm([-.66, .4, .5]);
 
 /* ---- shaders ---- */
@@ -319,8 +320,8 @@ void main() {
   vec3 p = spot(v); if (-p.z > 90.) { o = vec4(1.); return; }
   vec3 r = spot(v + vec2(uPx.x, 0.)) - p, l = p - spot(v - vec2(uPx.x, 0.)), u = spot(v + vec2(0., uPx.y)) - p, d = p - spot(v - vec2(0., uPx.y)); vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
   vec2 q = gl_FragCoord.xy; float a0 = 6.2832 * fract(52.9829 * fract(dot(floor(q), vec2(.06711, .00584)))), s = 0., R = uR * mix(1., 2.2, clamp(-p.z / 60., 0., 1.)); vec2 k = R / (-p.z * uLens.xy * 2.);
-  for (int i = 0; i < 12; i++) { float f = (float(i) + .5) / 12., a = a0 + float(i) * 2.39996; vec3 w = spot(v + vec2(cos(a), sin(a)) * f * k) - p; float q2 = dot(w, w); s += max(0., dot(w, n) - .004 * -p.z - .006) / (q2 + .012) * max(0., 1. - q2 / (R * R)) * R; }
-  o = vec4(clamp(1. - s / 12. * 1.25, 0., 1.));
+  for (int i = 0; i < ${RAYS}; i++) { float f = (float(i) + .5) / ${RAYS}., a = a0 + float(i) * 2.39996; vec3 w = spot(v + vec2(cos(a), sin(a)) * f * k) - p; float q2 = dot(w, w); s += max(0., dot(w, n) - .004 * -p.z - .006) / (q2 + .012) * max(0., 1. - q2 / (R * R)) * R; }
+  o = vec4(clamp(1. - s / ${RAYS}. * 1.25, 0., 1.));
 }`;
 // puts the occlusion into the picture: a 4 by 4 average that cancels the noise and stops at edges
 const FS_MIX = HEAD + `in vec2 v; out vec4 o; ${LENS} uniform sampler2D uC, uAO; uniform vec2 uHalf;
@@ -334,12 +335,12 @@ void main() { float s = 0., w = 0., c = 1.; for (int i = 0; i < 4; i++) { vec2 p
 const FS_BOKEH = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uC; uniform vec2 uPx; uniform float uR;
 void main() {
   vec2 m = texture(uC, v).rg; float c = m.g * 2. - 1., lim = c > .06 ? c : 1., f = 0., fw = 0., n = 0., nw = 0., cov = 0.;
-  for (int i = 0; i < 44; i++) {
-    float d = sqrt((float(i) + .5) / 44.), a = float(i) * 2.39996; vec2 q = texture(uC, v + vec2(cos(a), sin(a)) * d * uR * uPx).rg; float k = q.g * 2. - 1., g = .5 + q.r * q.r * q.r * 3.;
+  for (int i = 0; i < ${TAPS}; i++) {
+    float d = sqrt((float(i) + .5) / ${TAPS}.), a = float(i) * 2.39996; vec2 q = texture(uC, v + vec2(cos(a), sin(a)) * d * uR * uPx).rg; float k = q.g * 2. - 1., g = .5 + q.r * q.r * q.r * 3.;
     float b = smoothstep(.02, .08, k) * smoothstep(d - .12, d + .04, min(k, lim)) * g; f += q.r * b; fw += b;
     float e = smoothstep(.04, .1, -k) * smoothstep(d - .12, d + .04, -k); n += q.r * e * g; nw += e * g; cov += e / max(.06, k * k);
   }
-  o = vec4(fw > .01 ? f / fw : m.r, nw > .01 ? n / nw : m.r, clamp(cov / 44. * 1.1, 0., 1.), 1.);
+  o = vec4(fw > .01 ? f / fw : m.r, nw > .01 ? n / nw : m.r, clamp(cov / ${TAPS}. * 1.1, 0., 1.), 1.);
 }`;
 
 const FS_POST = HEAD + `in vec2 v; out vec4 o; uniform sampler2D uC, uG; uniform vec2 uPx; uniform float uT, uBlur, uFade, uDeep; uniform vec3 uAcc; ${LENS} ${SOFT} uniform sampler2D uB;
@@ -435,7 +436,7 @@ export function camera(canvas, accent) {
   /* textures */
   const tex = (u, filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter === gl.NEAREST ? filter : gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
   const depthMap = (u, w, h, compare) => { const t = tex(u, compare ? gl.LINEAR : gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h); if (compare) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); } const b = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); return { b, w, h, t }; };
-  const phone = Math.min(screen.width, screen.height) < 600, SS = phone ? 3072 : 4096, DS = phone ? 1536 : 2048;
+  const SS = phone ? 3072 : 4096, DS = phone ? 1536 : 2048;
   const shS = depthMap(0, SS, SS, true), shD = depthMap(1, DS, DS, true);
   tex(3, gl.LINEAR_MIPMAP_LINEAR, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, noise(256)); gl.generateMipmap(gl.TEXTURE_2D);
   const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 4);

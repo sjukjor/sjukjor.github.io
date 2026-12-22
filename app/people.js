@@ -104,8 +104,8 @@ export async function load(gl) {
   const motion = glb(DIR + 'moves.glb', dec), aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const picture = async (name) => { const r = await fetch(`${DIR}${name}${phone ? '-s' : ''}.webp`); if (!r.ok) throw Error(name); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); };
   const texture = (img, fmt, inner) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, fmt, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4); img.close?.(); return t; };
-  const body = async (name) => {
-    const [f, base, normal] = await Promise.all([glb(`${DIR}${name}.glb`, dec), picture(name + '-base'), picture(name + '-normal')]), j = f.j, skin = j.skins[0], joint = skin.joints, c = { off: joint.map((n) => j.nodes[n].translation || [0, 0, 0]), lod: [] };
+  const body = async (who) => {
+    const [f, base, normal] = await Promise.all([glb(`${DIR}${who}.glb`, dec), picture(who + '-base'), picture(who + '-normal')]), j = f.j, skin = j.skins[0], joint = skin.joints, c = { off: joint.map((n) => j.nodes[n].translation || [0, 0, 0]), lod: [] };
     if (!names) { names = joint.map((n) => j.nodes[n].name); N = names.length; id = Object.fromEntries(names.map((n, i) => [n, i])); up = joint.map((n) => joint.findIndex((q) => j.nodes[q].children?.includes(n))); [L, G] = [new Float32Array(N * 4), new Float32Array(N * 4)]; P = new Float32Array(N * 3); rows = new Float32Array(ROW * N * 12); rightArm = names.map((n) => /^R (Cl|U|F|H)/.test(n)); upper = names.map((n) => /^(Neck|Head|MJaw)$/.test(n)); }
     c.inv = f.read(skin.inverseBindMatrices); const len = (n) => Math.hypot(...c.off[id[n]]); c.leg = len('L Calf') + len('L Foot');
     const kept = new Map(), vbo = (view, target) => { if (!kept.has(view)) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, f.view(view), gl.STATIC_DRAW); kept.set(view, b); } return kept.get(view); };
@@ -115,7 +115,7 @@ export async function load(gl) {
       ['POSITION', 'NORMAL', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0', 'COLOR_0'].forEach((s, i) => { const a = j.accessors[p.attributes[s]]; gl.bindBuffer(gl.ARRAY_BUFFER, vbo(a.bufferView, gl.ARRAY_BUFFER)); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, SIZE[a.type], a.componentType, !!a.normalized, j.bufferViews[a.bufferView].byteStride || 0, a.byteOffset || 0); });
       gl.bindBuffer(gl.ARRAY_BUFFER, c.inst[k]); for (const i of [6, 7]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, (i - 6) * 16); gl.vertexAttribDivisor(i, 1); }
       const a = j.accessors[p.indices]; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, vbo(a.bufferView, gl.ELEMENT_ARRAY_BUFFER)); return { vao, n: a.count, type: a.componentType, off: a.byteOffset || 0, hair: j.materials[p.material].name === 'hair' };
-    }));
+    }).filter((p) => !(p.hair && who === 'tweed')));         // his loose strands catch the light like scratches; the hair painted on the head is better
     gl.bindVertexArray(null); c.tall = j.nodes.find((n) => n.extras?.tall).extras.tall;
     joint.forEach((n, i) => L.set(j.nodes[n].rotation || [0, 0, 0, 1], i * 4)); hip.splice(0, 3, ...c.off[0].map((v) => v / c.leg)); settle(c); c.sole = [P[id['L Foot'] * 3 + 1], P[id['L Toe0'] * 3 + 1]];      // how high ankle and toes sit when the shoe is flat on the ground
     c.base = texture(base, gl.LUMINANCE_ALPHA, gl.LUMINANCE_ALPHA); c.normal = texture(normal, gl.RG, gl.RG8); return c;
