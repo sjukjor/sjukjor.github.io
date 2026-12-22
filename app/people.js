@@ -66,7 +66,7 @@ const hold = (c, S, f, n) => {
 };
 const aim = (c, i, q) => { swing(i, q); settle(c, i); };
 
-const ROW = 128; let rows, upper, rightArm;
+const ROW = 128; let rows, upper, rightArm; const feet = [];
 // one person's joints, written as one row of matrices
 function write(p, row, time, voice) {
   const c = bodies[p.who], sex = p.woman ? 'f' : 'm', t = time + p.off, k = p.h / c.tall, clip = (n) => blend(moves[n], t / moves[n].T, 1);
@@ -86,6 +86,9 @@ function write(p, row, time, voice) {
     hip[0] = -.2 / k / c.leg; hip[1] = .97 / k / c.leg; settle(c); aim(c, id.Spine, [0, 0, -Math.sin(.2), Math.cos(.2)]); aim(c, id.Head, [0, 0, Math.sin(.16), Math.cos(.16)]);
     for (const s of [-1, 1]) { const S = s < 0 ? 'L' : 'R', a = -(p.phase * .9 + (s > 0 ? Math.PI : 0)); reach(c, id[S + ' UpperArm'], id[S + ' Forearm'], id[S + ' Hand'], [.31 / k, 1.03 / k, s * .24 / k], [-.6, -.5, s * .5]); reach(c, id[S + ' Thigh'], id[S + ' Calf'], id[S + ' Foot'], [(-.06 + Math.cos(a) * .17) / k, (.4 + Math.sin(a) * .17) / k, s * .11 / k], [1, .3, 0]); }
   }
+  // the lowest shoe touches the ground, always
+  feet.length = 0; let low = 9; for (const S of ['L', 'R']) { const f = at(id[S + ' Foot']), e = at(id[S + ' Toe0']), h = Math.min(f[1] - c.sole[0], e[1] - c.sole[1]); low = Math.min(low, h); feet.push([(f[0] + e[0]) / 2, h, (f[2] + e[2]) / 2, Math.atan2(e[2] - f[2], e[0] - f[0])]); }
+  if (p.pose === 'sit' || p.pose === 'ride') { low = 0; feet.length = 0; } for (const f of feet) { f[1] -= low; for (let q = 0; q < 3; q++) f[q] *= k; } if (low) for (let i = 0; i < N; i++) P[i * 3 + 1] -= low;
   let o = row * N * 12; const I = c.inv;
   for (let i = 0; i < N; i++) {
     const q = i * 4, x = G[q], y = G[q + 1], z = G[q + 2], v = G[q + 3], m = i * 16, r0 = [1 - 2 * (y * y + z * z), 2 * (x * y - z * v), 2 * (x * z + y * v)], r1 = [2 * (x * y + z * v), 1 - 2 * (x * x + z * z), 2 * (y * z - x * v)], r2 = [2 * (x * z - y * v), 2 * (y * z + x * v), 1 - 2 * (x * x + y * y)];
@@ -114,6 +117,7 @@ export async function load(gl) {
       const a = j.accessors[p.indices]; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, vbo(a.bufferView, gl.ELEMENT_ARRAY_BUFFER)); return { vao, n: a.count, type: a.componentType, off: a.byteOffset || 0, hair: j.materials[p.material].name === 'hair' };
     }));
     gl.bindVertexArray(null); c.tall = j.nodes.find((n) => n.extras?.tall).extras.tall;
+    joint.forEach((n, i) => L.set(j.nodes[n].rotation || [0, 0, 0, 1], i * 4)); hip.splice(0, 3, ...c.off[0].map((v) => v / c.leg)); settle(c); c.sole = [P[id['L Foot'] * 3 + 1], P[id['L Toe0'] * 3 + 1]];      // how high ankle and toes sit when the shoe is flat on the ground
     c.base = texture(base, gl.LUMINANCE_ALPHA, gl.LUMINANCE_ALPHA); c.normal = texture(normal, gl.RG, gl.RG8); return c;
   };
   const first = await body(list[0]); readMoves(await motion); people.N = N; bodies[list[0]] = first; people.ready = true; people.onload?.();
@@ -126,11 +130,11 @@ export function stage(v, glow) {
   const put = (p, row, hl, size = 1) => { const c = bodies[p.who], d = Math.hypot(p.x - v.eye[0], p.z - v.eye[2]), l = d < 13 ? 0 : d < 34 ? 1 : 2; (c.list ||= [[], [], []])[l].push(p.x, p.y || 0, p.z, p.yaw, size, row, p.tint, hl); };
   const m = v.vp, seen = (p) => { const x = m[0] * p.x + m[8] * p.z + m[12] + m[4], y = m[1] * p.x + m[9] * p.z + m[13] + m[5], w = m[3] * p.x + m[11] * p.z + m[15] + m[7]; return w > -2 && Math.abs(x) < w * 1.05 + 4 && Math.abs(y) < w * 1.05 + 5; };
   for (const k in bodies) bodies[k].list = [[], [], []];
-  const drawn = new Set(); let row = 0;
-  for (const p of agents) if (p.kind === 'person' && bodies[p.who] && row < ROW - EXTRA && seen(p) && Math.hypot(p.x - v.eye[0], p.z - v.eye[2]) < 95) { write(p, row, v.time, v.voice); put(p, row++, glow(p)); drawn.add(p); }
+  const drawn = new Set(), prints = []; let row = 0;
+  for (const p of agents) if (p.kind === 'person' && bodies[p.who] && row < ROW - EXTRA && seen(p) && Math.hypot(p.x - v.eye[0], p.z - v.eye[2]) < 95) { write(p, row, v.time, v.voice); put(p, row++, glow(p)); drawn.add(p); const c = Math.cos(p.yaw), s = Math.sin(p.yaw), d = Math.hypot(p.x - v.eye[0], p.z - v.eye[2]); if (d < 24 && !p.y) for (const f of feet) prints.push([d, p.x + f[0] * c + f[2] * s, p.z - f[0] * s + f[2] * c, f[1], p.yaw - f[3]]); }
   let prop = null;                                             // the phone follows the hand: a row with a single matrix
   if (drawn.has(talker)) { write(talker, row, v.time, v.voice); const q = id['R Hand'] * 4, k = talker.h / bodies[talker.who].tall, h = at(id['R Hand']), o = row * N * 12, ax = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((a) => turn(G, q, a)); for (let r = 0; r < 3; r++) { for (let u = 0; u < 3; u++) rows[o + r * 4 + u] = ax[u][r] * k; rows[o + r * 4 + 3] = h[r] * k; } prop = [talker.x, talker.y || 0, talker.z, talker.yaw, 1, row++, 1, 0]; }
   const crowd = people.done && v.dist < 75 && audience.some(seen);
   if (crowd) { const share = {}; for (const p of audience) if (seen(p)) { const k = p.who + p.pick; if (share[k] === undefined) { share[k] = row; write({ ...p, h: bodies[p.who].tall, why: p.pick === 1, off: p.pick * 3.7 }, row++, v.time); } put(p, share[k], v.crowd, p.h / bodies[p.who].tall); } }
-  return { rows, used: row, drawn, crowd, prop };
+  return { rows, used: row, drawn, crowd, prop, prints: prints.sort((a, b) => a[0] - b[0]).slice(0, 16) };
 }
